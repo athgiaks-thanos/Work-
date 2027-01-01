@@ -27,6 +27,9 @@ jobs:
           cp /tmp/icon.png res/drawable-nodpi/wl_img.png
           echo '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@drawable/wl_img"/><foreground android:drawable="@android:color/transparent"/></adaptive-icon>' > res/drawable-anydpi-v26/worklist.xml
           sed -i 's#@mipmap/ic_launcher_round#@drawable/worklist#; s#@mipmap/ic_launcher"#@drawable/worklist"#' AndroidManifest.xml
+      - name: Exact alarms
+        run: |
+          sed -i 's#</manifest>#<uses-permission android:name="android.permission.USE_EXACT_ALARM"/><uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/></manifest>#' app/android/app/src/main/AndroidManifest.xml
       - name: Build
         run: cd app/android && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
