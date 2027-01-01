@@ -1,3 +1,4 @@
+
 name: APK
 on: [push, workflow_dispatch]
 jobs:
@@ -14,11 +15,21 @@ jobs:
           mkdir app www && cp index.html www/ && mv www app/
           cd app && npm init -y
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/local-notifications@6 @capacitor/filesystem@6 @capacitor/share@6
-          echo '{"appId":"gr.imerologio.work","appName":"Ημερολόγιο","webDir":"www"}' > capacitor.config.json
+          echo '{"appId":"gr.imerologio.work","appName":"WorkList","webDir":"www"}' > capacitor.config.json
           npx cap add android
+      - name: Icon and signature
+        run: |
+          mkdir -p ~/.android && echo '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' | base64 -d > ~/.android/debug.keystore
+          cp icon.png /tmp/icon.png
+          cd app/android/app/src/main
+          mkdir -p res/drawable res/drawable-nodpi res/drawable-anydpi-v26
+          cp /tmp/icon.png res/drawable/worklist.png
+          cp /tmp/icon.png res/drawable-nodpi/wl_img.png
+          echo '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@drawable/wl_img"/><foreground android:drawable="@android:color/transparent"/></adaptive-icon>' > res/drawable-anydpi-v26/worklist.xml
+          sed -i 's#@mipmap/ic_launcher_round#@drawable/worklist#; s#@mipmap/ic_launcher"#@drawable/worklist"#' AndroidManifest.xml
       - name: Build
         run: cd app/android && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: imerologio-apk
+          name: WorkList-apk
           path: app/android/app/build/outputs/apk/debug/app-debug.apk
