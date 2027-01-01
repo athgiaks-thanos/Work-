@@ -300,8 +300,9 @@ function render(){
  $('nav').innerHTML=Object.keys(tabs).map(k=>`<button data-tab="${k}" class="${k===tab?'on':''}"><span aria-hidden="true">${{imp:'📥',cal:'📅',fuel:'⛽',sum:'📊',pay:'💶',set:'⚙️'}[k]}</span>${tabs[k][0]}</button>`).join('');
 }
 async function download(name,text,mime){
+ $('warn').textContent='';
  if(P.Filesystem&&P.Share){
-  try{const f=await P.Filesystem.writeFile({path:name,data:text,directory:'CACHE',encoding:'utf8'});await P.Share.share({title:name,url:f.uri})}catch(e){$('warn').textContent='Η εξαγωγή δεν ολοκληρώθηκε.'}
+  try{const f=await P.Filesystem.writeFile({path:name,data:text,directory:'CACHE',encoding:'utf8'});await P.Share.share({title:name,url:f.uri})}catch(e){if(!/cancel/i.test(e?.message||''))$('warn').textContent='Η εξαγωγή δεν ολοκληρώθηκε.'}
   return;
  }const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:mime}));a.download=name;a.click()}
 const val=n=>$('f_'+n)?.value.trim()||'';
