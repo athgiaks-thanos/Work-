@@ -155,6 +155,21 @@ function fuel(){
  const a=l.reduce((s,e)=>s+ +e.amount,0),li=l.reduce((s,e)=>s+ +(e.liters||0),0);
  return `<h2>Τιμολόγια καυσίμων</h2><div class="tot big"><span>Σύνολο μήνα</span><span>${eur(a)}</span></div><div class="tot"><span>Λίτρα</span><span>${li.toFixed(2)}</span></div>${l.map(itemHTML).join('')||'<p>Δεν υπάρχουν τιμολόγια αυτόν τον μήνα.</p>'}<button class="p" id="csv">Εξαγωγή μήνα σε CSV</button>`;
 }
+/* Πραγματικά ποσά από την απόδειξη, ανά μήνα */
+const ACT=[['base','Βασικός μισθός'],['night','Νυχτερινά'],['sunday','Κυριακές/αργίες'],['other','Λοιπές αποδοχές'],['gross','Μικτά'],['ded','Κρατήσεις'],['net','Καθαρά (πληρωτέο)']];
+const num=v=>{v=v.replace(/[€\s]/g,'');if(v.includes(','))v=v.replace(/\./g,'').replace(',','.');return v===''?'':Number(v)};
+function actualView(est){
+ const a=db.actual?.[month]||{};
+ return `<h2>Πραγματικά ποσά από την απόδειξη (€)</h2>`+ACT.map(([k,l])=>`<label>${l}${est[k]!=null?' (εκτίμηση '+eur(est[k])+')':''}<input id="f_a_${k}" inputmode="decimal" value="${esc(String(a[k]??'').replace('.',','))}"></label>`).join('')+
+ (a.net!==undefined&&a.net!==''?`<div class="tot big"><span>Διαφορά καθαρών από εκτίμηση</span><span>${eur(a.net-est.net)}</span></div>`:'')+`<button class="p" id="saveact">Αποθήκευση μήνα</button>`;
+}
+function saveActual(){
+ const a={};
+ for(const [k] of ACT){const v=num(val('a_'+k));if(Number.isNaN(v))return $('warn').textContent='Γράψτε μόνο αριθμούς, π.χ. 1.150,35.';if(v!=='')a[k]=v}
+ db.actual=db.actual||{};
+ if(Object.keys(a).length)db.actual[month]=a;else delete db.actual[month];
+ $('warn').textContent='';save();render();
+}
 function pay(){
  const s=db.set,l=inMonth();
  let tot=0,night=0,sun=0;
@@ -166,7 +181,7 @@ function pay(){
  const used=db.entries.filter(e=>e.type==='leave'&&e.kind==='Κανονική'&&e.date.startsWith(month.slice(0,4))).length;
  const row=(a,b,c='')=>`<div class="tot ${c}"><span>${a}</span><span>${b}</span></div>`;
  return `<h2>Μισθοδοσία μήνα (εκτίμηση)</h2>`+row('Βασικός μισθός',eur(s.salary))+row('Ωρομίσθιο',eur(h))+row('Ώρες εργασίας',hrs(tot))+row(`Νυχτερινά ${hrs(night)}`,'+'+eur(nE))+row(`Κυριακές/αργίες ${hrs(sun)}`,'+'+eur(sE))+row('Άνευ αποδοχών','−'+eur(unpaid))+row('Μικτά',eur(gross),'big')+(s.fuelPay?row('Επιστροφή καυσίμων',eur(fu)):'')+row('Πληρωτέο μετά τις κρατήσεις',eur(net),'big')+
- `<h2>Σύνοψη</h2>`+row('Ρεπό μήνα',l.filter(e=>e.type==='repo').length)+row('Άδειες μήνα (ημέρες)',l.filter(e=>e.type==='leave'&&e.kind!=='Αργία').length)+row('Αργίες μήνα',l.filter(e=>e.kind==='Αργία').length)+row(`Υπόλοιπο κανονικής ${month.slice(0,4)}`,s.leave-used+' από '+s.leave);
+ `<h2>Σύνοψη</h2>`+row('Ρεπό μήνα',l.filter(e=>e.type==='repo').length)+row('Άδειες μήνα (ημέρες)',l.filter(e=>e.type==='leave'&&e.kind!=='Αργία').length)+row('Αργίες μήνα',l.filter(e=>e.kind==='Αργία').length)+row(`Υπόλοιπο κανονικής ${month.slice(0,4)}`,s.leave-used+' από '+s.leave)+actualView({base:s.salary,night:nE,sunday:sE,gross,ded:gross*s.ded/100,net});
 }
 function settings(){
  const s=db.set;
@@ -188,12 +203,25 @@ function summary(){
  const rows=t=>row('Βάρδιες',t.shifts)+row('Ώρες εργασίας',hrs(t.min))+row('Νυχτερινές ώρες',hrs(t.night))+row('Βάρδιες με Κυριακή/αργία',t.sunDays)+row('Ώρες Κυριακής/αργίας',hrs(t.sun))+row('Άδειες (ημέρες)',t.leave)+row('Αργίες',t.hol)+row('Ρεπό',t.repo)+row('Καύσιμα',eur(t.fuel))+row('Λίτρα',t.liters.toFixed(2));
  const months=[...new Set(db.entries.map(e=>e.date.slice(0,7)).filter(m=>m.startsWith(y)))].sort().reverse();
  if(!months.length)return `<h2>Συγκεντρωτικά ${y}</h2><p>Δεν υπάρχουν καταχωρήσεις. Αλλάξτε έτος με τα βέλη ή προσθέστε από το Ημερολόγιο.</p>`;
+ /* Σύγκριση: μία μπάρα ανά μήνα, με τη μεταβολή από τον προηγούμενο καταχωρημένο */
+ const asc=[...months].reverse().map(m=>({m,t:stats(db.entries.filter(e=>e.date.startsWith(m)))}));
+ const chart=(title,get,fmt)=>{
+  const v=asc.map(x=>get(x)),max=Math.max(0,...v.filter(n=>n!=null));
+  if(!max)return '';
+  return `<h2>${title}</h2>`+asc.map((x,i)=>{
+   if(v[i]==null)return '';
+   const d=i&&v[i-1]!=null?v[i]-v[i-1]:0;
+   const name=new Date(x.m+'-01T12:00').toLocaleDateString('el-GR',{month:'short'});
+   return `<div style="margin:6px 0"><div class="row"><span>${name}</span><span>${fmt(v[i])}${d?` <small>${d>0?'▲':'▼'} ${fmt(Math.abs(d))}</small>`:''}</span></div><div style="height:10px;border-radius:5px;background:var(--acc);width:${Math.max(0,v[i])/max*100}%"></div></div>`;
+  }).join('');
+ };
+ const charts=chart('Καθαρά από απόδειξη',x=>db.actual?.[x.m]?.net,eur)+chart('Ώρες εργασίας',x=>x.t.min,hrs)+chart('Νυχτερινές ώρες',x=>x.t.night,hrs)+chart('Ώρες Κυριακής/αργίας',x=>x.t.sun,hrs)+chart('Καύσιμα',x=>x.t.fuel,eur)+chart('Ημέρες άδειας',x=>x.t.leave,String);
  return `<h2>Συγκεντρωτικά ανά μήνα, ${y}</h2>`+months.map(m=>{
   const t=stats(db.entries.filter(e=>e.date.startsWith(m)));
   const gross=s.salary+t.night/60*lh*s.night/100+t.sun/60*lh*s.sunday/100-t.unpaid*s.salary/25;
   const name=new Date(m+'-01T12:00').toLocaleDateString('el-GR',{month:'long'});
-  return `<details class="item" style="border-color:var(--acc)" ${m===month?'open':''}><summary><b>${name}</b><small>${hrs(t.min)}, καύσιμα ${eur(t.fuel)}, μικτά ${eur(gross)}</small></summary>${rows(t)}${row('Μικτά (εκτίμηση)',eur(gross))}</details>`;
- }).join('')+`<h2>Σύνολο έτους</h2>`+rows(stats(db.entries.filter(e=>e.date.startsWith(y))));
+  return `<details class="item" style="border-color:var(--acc)" ${m===month?'open':''}><summary><b>${name}</b><small>${hrs(t.min)}, καύσιμα ${eur(t.fuel)}, μικτά ${eur(gross)}</small></summary>${rows(t)}${row('Μικτά (εκτίμηση)',eur(gross))}${db.actual?.[m]?.gross!=null?row('Μικτά (απόδειξη)',eur(db.actual[m].gross)):''}${db.actual?.[m]?.net!=null?row('Καθαρά (απόδειξη)',eur(db.actual[m].net)):''}</details>`;
+ }).join('')+`<h2>Σύνολο έτους</h2>`+rows(stats(db.entries.filter(e=>e.date.startsWith(y))))+charts;
 }
 /* Εισαγωγή εβδομαδιαίου προγράμματος από εικόνα */
 let imp=null,busy='',pick=null;
@@ -394,6 +422,7 @@ document.addEventListener('click',ev=>{
  else if(d.edit){editId=+d.edit;sel=db.entries.find(e=>e.id===editId).date;tab='cal';render();$('add').scrollIntoView()}
  else if(d.del){if(b.textContent==='✕'){b.textContent='Διαγραφή;';return}db.entries=db.entries.filter(e=>e.id!==+d.del);editId=null;save();render()}
  else if(b.id==='add')add();
+ else if(b.id==='saveact')saveActual();
  else if(d.pick&&pick){const done=pick.done,i=+d.pick;pick=null;render();done(i)}
  else if(b.id==='confirm')confirmImport();
  else if(b.id==='ics')reminders();
