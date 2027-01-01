@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Εργασιακό Ημερολόγιο</title>
+<style>
+:root{color-scheme:light;--bg:#eef2f4;--card:#fff;--ink:#17252f;--mut:#5b6b76;--line:#d3dce1;--acc:#0b6e69;--on:#fff;--shift:#2563a8;--leave:#2e7d32;--repo:#7b5aa6;--fuel:#b45309}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10191f;--card:#1a262e;--ink:#e6eef2;--mut:#9fb0ba;--line:#30414b;--acc:#4cc3b8;--on:#08201e;--shift:#6fb1f2;--leave:#7bcf80;--repo:#c3a5ec;--fuel:#f0a85a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,Roboto,sans-serif;padding-bottom:76px}
+main,header{max-width:520px;margin:auto;padding:12px}
+h2{font-size:1.1rem;margin:14px 0 8px}
+button,input,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;min-height:44px}
+input,select{width:100%}
+label{display:block;margin:8px 0;color:var(--mut);font-size:.9rem}
+.p{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600;width:100%;margin-top:8px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.row>label{flex:1}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.grid b{text-align:center;font-size:.75rem;color:var(--mut)}
+.day{padding:4px 0;min-height:52px;text-align:center}
+.day.sun{border-color:var(--fuel)}
+.day.sel{outline:3px solid var(--acc)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin:0 1px}
+.item{background:var(--card);border-left:5px solid;border-radius:6px;padding:8px 10px;margin:6px 0}
+.item small{color:var(--mut);display:block}
+.tot{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}
+.tot.big{font-size:1.3rem;font-weight:700}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line)}
+summary{cursor:pointer;min-height:44px}
+nav button{flex:1;font-size:.75rem;padding:4px 2px;border:0;border-radius:0;min-height:60px}
+nav button.on{color:var(--acc);font-weight:700;box-shadow:inset 0 3px var(--acc)}
+.chk{display:flex;gap:8px;align-items:center}.chk input{width:22px;min-height:22px}
+#warn{color:var(--fuel);font-weight:600}
+</style>
+</head>
+<body>
+<header>
+ <div class="row"><button id="prev" aria-label="Προηγούμενος μήνας">‹</button><strong id="mtitle"></strong><button id="next" aria-label="Επόμενος μήνας">›</button></div>
+ <div id="warn"></div>
+</header>
+<main id="view"></main>
+<nav id="nav"></nav>
+<script>
+const KEY='workdiary1';
+let db={entries:[],set:{salary:1000,legal:0,night:25,sunday:75,leave:20,ded:0,fuelPay:false}};
+const $=id=>document.getElementById(id);
+try{const s=localStorage.getItem(KEY);if(s)db=JSON.parse(s)}catch(e){}
+/* Πρόσθετα Capacitor: υπάρχουν μόνο μέσα στο APK */
+const P=window.Capacitor?.Plugins||{};
+let queue=Promise.resolve();
+function syncNotes(){
+ const N=P.LocalNotifications;if(!N)return;
+ queue=queue.then(async()=>{
+  const old=(await N.getPending()).notifications;
+  if(old.length)await N.cancel({notifications:old.map(n=>({id:n.id}))});
+  if(db.set.notify===false)return;
+  if((await N.requestPermissions()).display!=='granted'){$('warn').textContent='Επιτρέψτε τις ειδοποιήσεις από τις ρυθμίσεις του Android.';return}
+  const byDate={};
+  db.entries.filter(e=>e.type!=='fuel').forEach(e=>(byDate[e.date]??=[]).push(e.type==='shift'?e.start+'-'+e.end:T[e.type][0]));
+  const list=[];
+  for(const [date,l] of Object.entries(byDate).sort()){
+   const at=new Date(date+'T19:00');at.setDate(at.getDate()-1);
+   if(at>new Date())list.push({id:+date.replace(/-/g,''),title:'Αύριο '+dmy(date),body:l.sort().join(' και '),schedule:{at,allowWhileIdle:true}});
+  }
+  if(list.length)await N.schedule({notifications:list.slice(0,60)});
+ }).catch(()=>{$('warn').textContent='Οι ειδοποιήσεις δεν προγραμματίστηκαν.'});
+}
+function save(){syncNotes();try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){$('warn').textContent='Η αποθήκευση δεν λειτουργεί. Κάντε «Εξαγωγή αντιγράφου» πριν κλείσετε.'}}
+const pad=n=>String(n).padStart(2,'0');
+const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const eur=n=>n.toLocaleString('el-GR',{style:'currency',currency:'EUR'});
+const hrs=m=>(m/60).toLocaleString('el-GR',{maximumFractionDigits:2})+' ώρ.';
+const dmy=s=>s.split('-').reverse().join('/');
+const T={shift:['Βάρδια','--shift'],leave:['Άδεια','--leave'],repo:['Ρεπό','--repo'],fuel:['Καύσιμα','--fuel']};
+let sel=iso(new Date()),month=sel.slice(0,7),tab='cal',type='shift',editId=null;
+
+/* Λεπτά βάρδιας: σύνολο, νύχτα 22:00-06:00, Κυριακή/αργία */
+function calc(e){
+ const [h1,m1]=e.start.split(':').map(Number),[h2,m2]=e.end.split(':').map(Number);
+ let a=h1*60+m1,b=h2*60+m2;if(b<=a)b+=1440;
+ const dow=new Date(e.date+'T12:00').getDay();
+ let night=0,sun=0;
+ for(let t=a;t<b;t++){
+  const c=t%1440;if(c>=1320||c<360)night++;
+  const d=(dow+Math.floor(t/1440))%7;
+  if(d===0||(e.holiday&&t<1440))sun++;
+ }
+ return{total:b-a,night,sun};
+}
+const inMonth=()=>db.entries.filter(e=>e.date.startsWith(month)).sort((a,b)=>a.date.localeCompare(b.date));
+function itemHTML(e){
+ let title=T[e.type][0],info=e.note||'';
+ if(e.type==='shift'){const c=calc(e);title+=` ${e.start}–${e.end}`;info=[hrs(c.total),c.night?'νυχτ. '+hrs(c.night):'',c.sun?'Κυρ./αργία '+hrs(c.sun):'',e.note].filter(Boolean).join(', ')}
+ if(e.type==='leave')title+=' ('+e.kind+')';
+ if(e.type==='fuel'){title+=' '+eur(+e.amount);info=[e.station,e.invoice&&'Αρ. τιμ. '+e.invoice,e.liters&&e.liters+' λίτρα',e.km&&e.km+' χλμ',e.note].filter(Boolean).join(', ')}
+ return `<div class="item" style="border-color:var(${T[e.type][1]})"><div class="row"><span><b>${esc(title)}</b><small>${dmy(e.date)}${info?', '+esc(info):''}</small></span><span><button data-edit="${e.id}" aria-label="Επεξεργασία">✎</button> <button data-del="${e.id}" aria-label="Διαγραφή">✕</button></span></div></div>`;
+}
+const field=(n,l,t='text',v='')=>`<label>${l}<input id="f_${n}" type="${t}" ${t==='number'?'step="any" min="0" inputmode="decimal"':''} value="${esc(v)}"></label>`;
+
+function calendar(){
+ const [y,m]=month.split('-').map(Number),first=(new Date(y,m-1,1).getDay()+6)%7,n=new Date(y,m,0).getDate();
+ let g=['Δε','Τρ','Τε','Πε','Πα','Σα','Κυ'].map(d=>`<b>${d}</b>`).join('')+'<span></span>'.repeat(first);
+ for(let i=1;i<=n;i++){
+  const d=month+'-'+pad(i);
+  const dots=db.entries.filter(e=>e.date===d).map(e=>`<i class="dot" style="background:var(${T[e.type][1]})"></i>`).join('');
+  g+=`<button class="day ${d===sel?'sel':''} ${(first+i)%7===0?'sun':''}" data-day="${d}">${i}<br>${dots}</button>`;
+ }
+ const e=db.entries.find(x=>x.id===editId)||{};
+ if(e.type)type=e.type;
+ let f=field('date','Ημερομηνία','date',e.date||sel);
+ if(type==='shift')f+=`<div class="row">${field('start','Έναρξη (24ωρο)','text',e.start||'22:00')}${field('end','Λήξη (24ωρο)','text',e.end||'06:00')}</div><label class="chk"><input type="checkbox" id="f_holiday" ${e.holiday?'checked':''}> Επίσημη αργία</label>`;
+ if(type==='leave')f+=`<label>Είδος<select id="f_kind">${['Κανονική','Ασθενείας','Άνευ αποδοχών','Άλλη'].map(k=>`<option ${k===e.kind?'selected':''}>${k}</option>`).join('')}</select></label>`+(e.id?'':field('to','Έως (προαιρετικό)','date'));
+ if(type==='fuel')f+=field('amount','Ποσό (€)','number',e.amount)+field('liters','Λίτρα','number',e.liters)+field('invoice','Αριθμός τιμολογίου','text',e.invoice)+field('station','Πρατήριο','text',e.station)+field('km','Χιλιόμετρα οχήματος','number',e.km);
+ f+=field('note','Σημείωση','text',e.note);
+ const list=db.entries.filter(x=>x.date===sel).map(itemHTML).join('')||'<p>Καμία καταχώρηση. Προσθέστε από τη φόρμα παρακάτω.</p>';
+ return `<div class="grid">${g}</div><h2>${dmy(sel)}</h2>${list}<h2>${editId?'Επεξεργασία':'Νέα καταχώρηση'}</h2>
+ <div class="row">${Object.keys(T).map(k=>`<button data-type="${k}" class="${k===type?'p':''}" style="margin:0;padding:6px">${T[k][0]}</button>`).join('')}</div>${f}
+ <button class="p" id="add">${editId?'Αποθήκευση αλλαγών':'Προσθήκη'}</button>${db.set.notify!==false&&!P.LocalNotifications?'<button class="p" id="ics">Υπενθυμίσεις στις 19:00 (αρχείο .ics)</button>':''}`;
+}
+function fuel(){
+ const l=inMonth().filter(e=>e.type==='fuel');
+ const a=l.reduce((s,e)=>s+ +e.amount,0),li=l.reduce((s,e)=>s+ +(e.liters||0),0);
+ return `<h2>Τιμολόγια καυσίμων</h2><div class="tot big"><span>Σύνολο μήνα</span><span>${eur(a)}</span></div><div class="tot"><span>Λίτρα</span><span>${li.toFixed(2)}</span></div>${l.map(itemHTML).join('')||'<p>Δεν υπάρχουν τιμολόγια αυτόν τον μήνα.</p>'}<button class="p" id="csv">Εξαγωγή μήνα σε CSV</button>`;
+}
+function pay(){
+ const s=db.set,l=inMonth();
+ let tot=0,night=0,sun=0;
+ l.filter(e=>e.type==='shift').forEach(e=>{const c=calc(e);tot+=c.total;night+=c.night;sun+=c.sun});
+ const h=s.salary*0.006,lh=(s.legal||s.salary)*0.006,nE=night/60*lh*s.night/100,sE=sun/60*lh*s.sunday/100;
+ const unpaid=l.filter(e=>e.type==='leave'&&e.kind==='Άνευ αποδοχών').length*s.salary/25;
+ const fu=s.fuelPay?l.filter(e=>e.type==='fuel').reduce((a,e)=>a+ +e.amount,0):0;
+ const gross=s.salary+nE+sE-unpaid,net=gross*(1-s.ded/100)+fu;
+ const used=db.entries.filter(e=>e.type==='leave'&&e.kind==='Κανονική'&&e.date.startsWith(month.slice(0,4))).length;
+ const row=(a,b,c='')=>`<div class="tot ${c}"><span>${a}</span><span>${b}</span></div>`;
+ return `<h2>Μισθοδοσία μήνα (εκτίμηση)</h2>`+row('Βασικός μισθός',eur(s.salary))+row('Ωρομίσθιο',eur(h))+row('Ώρες εργασίας',hrs(tot))+row(`Νυχτερινά ${hrs(night)}`,'+'+eur(nE))+row(`Κυριακές/αργίες ${hrs(sun)}`,'+'+eur(sE))+row('Άνευ αποδοχών','−'+eur(unpaid))+row('Μικτά',eur(gross),'big')+(s.fuelPay?row('Επιστροφή καυσίμων',eur(fu)):'')+row('Πληρωτέο μετά τις κρατήσεις',eur(net),'big')+
+ `<h2>Σύνοψη</h2>`+row('Ρεπό μήνα',l.filter(e=>e.type==='repo').length)+row('Άδειες μήνα (ημέρες)',l.filter(e=>e.type==='leave').length)+row(`Υπόλοιπο κανονικής ${month.slice(0,4)}`,s.leave-used+' από '+s.leave);
+}
+function settings(){
+ const s=db.set;
+ return `<h2>Ρυθμίσεις</h2>`+field('salary','Μικτός μηνιαίος μισθός (€)','number',s.salary)+field('legal','Νόμιμος μισθός για τις προσαυξήσεις (€), 0 = ίδιος με τον μικτό','number',s.legal||0)+field('night','Προσαύξηση νυχτερινών (%)','number',s.night)+field('sunday','Προσαύξηση Κυριακής/αργίας (%)','number',s.sunday)+field('leave','Ημέρες κανονικής άδειας τον χρόνο','number',s.leave)+field('ded','Κρατήσεις (%), βάλτε όσο δείχνει η απόδειξή σας','number',s.ded)+`<label class="chk"><input type="checkbox" id="f_fuelPay" ${s.fuelPay?'checked':''}> Τα καύσιμα μου επιστρέφονται με τον μισθό</label><label class="chk"><input type="checkbox" id="f_notify" ${s.notify!==false?'checked':''}> Ειδοποιήσεις στις 19:00 για την επόμενη ημέρα</label><button class="p" id="saveset">Αποθήκευση ρυθμίσεων</button><h2>Αντίγραφο ασφαλείας</h2><button class="p" id="exp">Εξαγωγή αντιγράφου</button><label>Επαναφορά από αρχείο<input type="file" id="imp" accept=".json"></label>`;
+}
+function summary(){
+ const s=db.set,y=month.slice(0,4),lh=(s.legal||s.salary)*0.006;
+ const row=(a,b)=>`<div class="tot"><span>${a}</span><span>${b}</span></div>`;
+ const stats=l=>{
+  const t={shifts:0,min:0,night:0,sun:0,sunDays:0,leave:0,unpaid:0,repo:0,fuel:0,liters:0};
+  l.forEach(e=>{
+   if(e.type==='shift'){const c=calc(e);t.shifts++;t.min+=c.total;t.night+=c.night;t.sun+=c.sun;if(c.sun)t.sunDays++}
+   if(e.type==='leave'){t.leave++;if(e.kind==='Άνευ αποδοχών')t.unpaid++}
+   if(e.type==='repo')t.repo++;
+   if(e.type==='fuel'){t.fuel+=+e.amount;t.liters+=+(e.liters||0)}
+  });
+  return t;
+ };
+ const rows=t=>row('Βάρδιες',t.shifts)+row('Ώρες εργασίας',hrs(t.min))+row('Νυχτερινές ώρες',hrs(t.night))+row('Βάρδιες με Κυριακή/αργία',t.sunDays)+row('Ώρες Κυριακής/αργίας',hrs(t.sun))+row('Άδειες (ημέρες)',t.leave)+row('Ρεπό',t.repo)+row('Καύσιμα',eur(t.fuel))+row('Λίτρα',t.liters.toFixed(2));
+ const months=[...new Set(db.entries.map(e=>e.date.slice(0,7)).filter(m=>m.startsWith(y)))].sort().reverse();
+ if(!months.length)return `<h2>Συγκεντρωτικά ${y}</h2><p>Δεν υπάρχουν καταχωρήσεις. Αλλάξτε έτος με τα βέλη ή προσθέστε από το Ημερολόγιο.</p>`;
+ return `<h2>Συγκεντρωτικά ανά μήνα, ${y}</h2>`+months.map(m=>{
+  const t=stats(db.entries.filter(e=>e.date.startsWith(m)));
+  const gross=s.salary+t.night/60*lh*s.night/100+t.sun/60*lh*s.sunday/100-t.unpaid*s.salary/25;
+  const name=new Date(m+'-01T12:00').toLocaleDateString('el-GR',{month:'long'});
+  return `<details class="item" style="border-color:var(--acc)" ${m===month?'open':''}><summary><b>${name}</b><small>${hrs(t.min)}, καύσιμα ${eur(t.fuel)}, μικτά ${eur(gross)}</small></summary>${rows(t)}${row('Μικτά (εκτίμηση)',eur(gross))}</details>`;
+ }).join('')+`<h2>Σύνολο έτους</h2>`+rows(stats(db.entries.filter(e=>e.date.startsWith(y))));
+}
+/* Εισαγωγή εβδομαδιαίου προγράμματος από εικόνα */
+let imp=null,busy='';
+const HOL=['01-01','01-06','03-25','05-01','08-15','10-28','12-25','12-26'];
+const norm=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^Α-ΩA-Z ]/g,' ').replace(/\s+/g,' ').trim();
+const addDays=(d,n)=>{const x=new Date(d+'T12:00');x.setDate(x.getDate()+n);return iso(x)};
+function importView(){
+ let h=`<h2>Εισαγωγή προγράμματος</h2>${field('who','Επίθετο','text',db.set.name||'')}<label>Εικόνα προγράμματος (χρειάζεται internet)<input type="file" id="sched" accept="image/*"></label><p role="status">${esc(busy)}</p>`;
+ if(imp)h+=`<h2>Ελέγξτε: ${esc(imp.name)}</h2>${field('monday','Ημερομηνία Δευτέρας','date',imp.monday)}`+
+  ['Δευτέρα','Τρίτη','Τετάρτη','Πέμπτη','Παρασκευή','Σάββατο','Κυριακή'].map((d,i)=>field('d'+i,d,'text',imp.days[i])).join('')+
+  '<p>Μορφή: 08:00-16:00, ή 10:00-14:00 17:00-21:00, ή ΡΕΠΟ, ή ΑΔΕΙΑ.</p><button class="p" id="confirm">Καταχώρηση εβδομάδας</button>';
+ return h;
+}
+/* Θέσεις των γραμμών του πίνακα: σημεία όπου σχεδόν όλα τα pixel είναι σκούρα */
+function lines(px,w,h,vertical,from,to){
+ const out=[],n=vertical?w:h;let start=-1;
+ for(let i=0;i<=n;i++){
+  let dark=0;
+  if(i<n)for(let j=from;j<to;j++){const k=4*(vertical?j*w+i:i*w+j);if(px[k]*.3+px[k+1]*.59+px[k+2]*.11<190)dark++}
+  const is=dark>(to-from)*.85;
+  if(is&&start<0)start=i;
+  if(!is&&start>=0){out.push([start,i]);start=-1}
+ }
+ return out;
+}
+const gaps=(l,min)=>l.slice(1).map((x,i)=>[l[i][1],x[0]]).filter(g=>g[1]-g[0]>min);
+function loadOCR(){
+ return window.Tesseract?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>{s.remove();no(Error('Δεν φορτώθηκε η αναγνώριση κειμένου. Ελέγξτε τη σύνδεση.'))};document.head.appendChild(s)});
+}
+async function readSchedule(file,who){
+ const say=t=>{busy=t;if(tab==='imp'){const p=document.querySelector('[role=status]');if(p)p.textContent=t}};
+ let worker;
+ try{
+  say('Φόρτωση αναγνώρισης κειμένου…');await loadOCR();
+  const img=await createImageBitmap(file),k=Math.max(1,2000/img.width),c=document.createElement('canvas');
+  const w=c.width=Math.round(img.width*k),h=c.height=Math.round(img.height*k),g=c.getContext('2d');
+  g.drawImage(img,0,0,w,h);
+  const px=g.getImageData(0,0,w,h).data;
+  const hl=lines(px,w,h,false,Math.round(w*.05),Math.round(w*.95)),rows=gaps(hl,h*.015);
+  if(rows.length<2)throw Error('Δεν βρέθηκε ο πίνακας. Χρησιμοποιήστε το αρχικό αρχείο εικόνας, όχι φωτογραφία χαρτιού.');
+  const cols=gaps(lines(px,w,h,true,rows[1][0],hl[hl.length-1][0]),w*.02);
+  if(cols.length<9)throw Error('Δεν αναγνωρίστηκαν οι στήλες του πίνακα.');
+  const days=cols.slice(-7),nameCol=cols[cols.length-8];
+  worker=await Tesseract.createWorker(['ell','eng']);
+  await worker.setParameters({tessedit_pageseg_mode:'6'});
+  const ocr=async(x0,x1,y0,y1)=>{
+   const d=document.createElement('canvas'),m=4;d.width=(x1-x0-2*m)*2+40;d.height=(y1-y0-2*m)*2+40;
+   const q=d.getContext('2d');q.fillStyle='#fff';q.fillRect(0,0,d.width,d.height);
+   q.drawImage(c,x0+m,y0+m,x1-x0-2*m,y1-y0-2*m,20,20,d.width-40,d.height-40);
+   return (await worker.recognize(d)).data.text;
+  };
+  say('Αναζήτηση επιθέτου…');
+  const found=[];
+  for(const row of rows){const n=norm(await ocr(...nameCol,...row));if(n&&(' '+n).includes(' '+who))found.push({n,row})}
+  const exact=found.filter(f=>f.n===who),hit=exact.length===1?exact:found;
+  if(!hit.length)throw Error('Δεν βρέθηκε το επίθετο στο πρόγραμμα.');
+  if(hit.length>1)throw Error('Βρέθηκαν πολλοί: '+hit.map(f=>f.n).join(', ')+'. Γράψτε το πλήρες όνομα.');
+  say('Ανάγνωση βαρδιών…');
+  const title=await ocr(Math.round(w*.05),Math.round(w*.95),0,hl[0][1]<h*.05&&hl[1]?hl[1][0]:hl[0][0]+Math.round(h*.08));
+  const m=title.match(/(\d{1,2})\/(\d{1,2})[\s\S]*?\/(20\d\d)/);
+  let monday='';
+  if(m){let y=+m[3];const e=title.match(/\/(\d{1,2})\/20\d\d/);if(e&&+m[2]>+e[1])y--;monday=y+'-'+pad(m[2])+'-'+pad(m[1])}
+  const vals=[];
+  for(const col of days){
+   const t=await ocr(...col,...hit[0].row),n=norm(t);
+   const times=[...t.matchAll(/(\d{1,2})[:.](\d{2})/g)].map(x=>pad(x[1])+':'+x[2]);
+   const sh=[];for(let i=0;i+1<times.length;i+=2)sh.push(times[i]+'-'+times[i+1]);
+   vals.push(n.includes('ΡΕΠ')?'ΡΕΠΟ':n.includes('ΔΕΙ')?'ΑΔΕΙΑ':times.length%2?'':sh.join(' '));
+  }
+  imp={name:hit[0].n,monday,days:vals};say('');
+ }catch(e){imp=null;say(e.message||'Η ανάγνωση απέτυχε.')}
+ finally{if(worker)await worker.terminate();if(tab==='imp'&&imp)render()}
+}
+function confirmImport(){
+ const monday=val('monday'),out=[];
+ if(!monday)return $('warn').textContent='Συμπληρώστε την ημερομηνία της Δευτέρας.';
+ for(let i=0;i<7;i++){
+  const v=val('d'+i),date=addDays(monday,i),hol=HOL.includes(date.slice(5)),base={id:Date.now()+i*2,date,note:''},n=norm(v);
+  if(n==='ΡΕΠΟ')out.push({...base,type:'repo'});
+  else if(n==='ΑΔΕΙΑ')out.push({...base,type:'leave',kind:hol?'Άλλη':'Κανονική'});
+  else{
+   const list=[...v.matchAll(/([01]?\d|2[0-3])[:.]([0-5]\d)\s*[-–—]\s*([01]?\d|2[0-3])[:.]([0-5]\d)/g)];
+   if(!list.length||list.length>2)return $('warn').textContent='Διορθώστε την ημέρα '+dmy(date)+'.';
+   list.forEach((x,j)=>out.push({...base,id:base.id+j,type:'shift',start:pad(x[1])+':'+x[2],end:pad(x[3])+':'+x[4],holiday:hol}));
+  }
+ }
+ const dates=new Set(out.map(e=>e.date));
+ db.entries=db.entries.filter(e=>e.type==='fuel'||!dates.has(e.date)).concat(out);
+ sel=monday;month=sel.slice(0,7);imp=null;tab='cal';$('warn').textContent='';save();render();
+ if(db.set.notify!==false&&!P.LocalNotifications)reminders();
+}
+/* Υπενθυμίσεις: αρχείο .ics με ειδοποίηση στις 19:00 της προηγούμενης */
+function reminders(){
+ const byDate={},now=new Date();
+ db.entries.filter(e=>e.type!=='fuel').forEach(e=>(byDate[e.date]??=[]).push(e.type==='shift'?e.start+'-'+e.end:T[e.type][0]));
+ const stamp=now.toISOString().replace(/[-:]/g,'').slice(0,15)+'Z',ev=[];
+ for(const [date,l] of Object.entries(byDate)){
+  const d=new Date(date+'T19:00');d.setDate(d.getDate()-1);if(d<=now)continue;
+  const day=iso(d).replace(/-/g,''),title='Αύριο '+dmy(date)+': '+l.sort().join(' και ');
+  ev.push('BEGIN:VEVENT','UID:wd-'+date+'@imerologio','DTSTAMP:'+stamp,'DTSTART:'+day+'T190000','DTEND:'+day+'T191500','SUMMARY:'+title,'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+title,'TRIGGER:PT0M','END:VALARM','END:VEVENT');
+ }
+ if(!ev.length)return $('warn').textContent='Δεν υπάρχουν μελλοντικές βάρδιες για υπενθύμιση.';
+ download('ypenthymiseis.ics',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//imerologio//EL',...ev,'END:VCALENDAR'].join('\r\n'),'text/calendar');
+}
+const tabs={imp:['Εισαγωγή',importView],cal:['Ημερολόγιο',calendar],fuel:['Καύσιμα',fuel],sum:['Σύνολα',summary],pay:['Μισθοδοσία',pay],set:['Ρυθμίσεις',settings]};
+function render(){
+ $('mtitle').textContent=new Date(month+'-01T12:00').toLocaleDateString('el-GR',{month:'long',year:'numeric'});
+ $('view').innerHTML=tabs[tab][1]();
+ $('nav').innerHTML=Object.keys(tabs).map(k=>`<button data-tab="${k}" class="${k===tab?'on':''}">${tabs[k][0]}</button>`).join('');
+}
+async function download(name,text,mime){
+ if(P.Filesystem&&P.Share){
+  try{const f=await P.Filesystem.writeFile({path:name,data:text,directory:'CACHE',encoding:'utf8'});await P.Share.share({title:name,url:f.uri})}catch(e){$('warn').textContent='Η εξαγωγή δεν ολοκληρώθηκε.'}
+  return;
+ }const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:mime}));a.download=name;a.click()}
+const val=n=>$('f_'+n)?.value.trim()||'';
+function add(){
+ const e={id:editId||Date.now(),type,date:val('date'),note:val('note')};
+ if(!e.date)return $('warn').textContent='Συμπληρώστε ημερομηνία.';
+ ['start','end','kind','amount','liters','invoice','station','km'].forEach(k=>{if($('f_'+k))e[k]=val(k)});
+ if(type==='shift'){if(!e.start||!e.end)return $('warn').textContent='Συμπληρώστε ώρα έναρξης και λήξης.';e.holiday=$('f_holiday').checked;
+  for(const k of ['start','end']){const x=e[k].match(/^([01]?\d|2[0-3])[:.]?([0-5]\d)$/);if(!x)return $('warn').textContent='Γράψτε την ώρα σε 24ωρη μορφή, π.χ. 07:30 ή 16:00.';e[k]=pad(x[1])+':'+x[2]}}
+ if(type==='fuel'&&!(+e.amount>0))return $('warn').textContent='Συμπληρώστε το ποσό του τιμολογίου.';
+ db.entries=db.entries.filter(x=>x.id!==e.id);
+ const to=val('to');
+ if(to>e.date){let d=new Date(e.date+'T12:00'),i=0;
+  /* Σαββατοκύριακα εξαιρούνται από το διάστημα άδειας (πενθήμερο) */
+  while(iso(d)<=to&&i<366){if(d.getDay()%6)db.entries.push({...e,id:e.id+i,date:iso(d)});d.setDate(d.getDate()+1);i++}
+ }else db.entries.push(e);
+ sel=e.date;month=sel.slice(0,7);editId=null;$('warn').textContent='';save();render();
+}
+document.addEventListener('click',ev=>{
+ const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
+ if(b.id==='prev'||b.id==='next'){const [y,m]=month.split('-').map(Number);month=iso(new Date(y,m-1+(b.id==='next'?1:-1),1)).slice(0,7);sel=month+'-01';editId=null;render()}
+ else if(d.tab){tab=d.tab;render()}
+ else if(d.day){sel=d.day;editId=null;render()}
+ else if(d.type){type=d.type;editId=null;render()}
+ else if(d.edit){editId=+d.edit;sel=db.entries.find(e=>e.id===editId).date;tab='cal';render();$('add').scrollIntoView()}
+ else if(d.del){if(b.textContent==='✕'){b.textContent='Διαγραφή;';return}db.entries=db.entries.filter(e=>e.id!==+d.del);editId=null;save();render()}
+ else if(b.id==='add')add();
+ else if(b.id==='confirm')confirmImport();
+ else if(b.id==='ics')reminders();
+ else if(b.id==='saveset'){['salary','legal','night','sunday','leave','ded'].forEach(k=>db.set[k]=+val(k)||0);db.set.fuelPay=$('f_fuelPay').checked;db.set.notify=$('f_notify').checked;save();b.textContent='Αποθηκεύτηκαν'}
+ else if(b.id==='exp')download('imerologio-'+iso(new Date())+'.json',JSON.stringify(db),'application/json');
+ else if(b.id==='csv'){const q=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};download('kafsima-'+month+'.csv','\ufeff'+[['Ημερομηνία','Ποσό','Λίτρα','Τιμολόγιο','Πρατήριο','Χλμ'],...inMonth().filter(e=>e.type==='fuel').map(e=>[dmy(e.date),String(e.amount).replace('.',','),String(e.liters).replace('.',','),e.invoice,e.station,e.km])].map(r=>r.map(q).join(';')).join('\n'),'text/csv')}
+});
+document.addEventListener('change',ev=>{
+ if(ev.target.id==='sched'&&ev.target.files[0]){const who=norm(val('who'));if(!who)return $('warn').textContent='Γράψτε πρώτα το επίθετο και διαλέξτε ξανά την εικόνα.';$('warn').textContent='';db.set.name=val('who');save();imp=null;readSchedule(ev.target.files[0],who);return}
+ if(ev.target.id!=='imp'||!ev.target.files[0])return;
+ ev.target.files[0].text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.entries)||!d.set)throw 0;d.entries.forEach(e=>{e.id=+e.id;if(!T[e.type])throw 0});db=d;save();render()}).catch(()=>$('warn').textContent='Το αρχείο δεν είναι έγκυρο αντίγραφο.');
+});
+render();syncNotes();
+</script>
+</body>
+</html>
