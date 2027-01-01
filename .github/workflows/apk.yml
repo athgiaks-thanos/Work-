@@ -1,4 +1,3 @@
-
 name: APK
 on: [push, workflow_dispatch]
 jobs:
@@ -14,7 +13,7 @@ jobs:
         run: |
           mkdir app www && cp index.html www/ && mv www app/
           cd app && npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/local-notifications@6 @capacitor/filesystem@6 @capacitor/share@6
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/local-notifications@6 @capacitor/filesystem@6 @capacitor/share@6 @capacitor/preferences@6
           echo '{"appId":"gr.imerologio.work","appName":"WorkList","webDir":"www"}' > capacitor.config.json
           npx cap add android
       - name: Icon and signature
