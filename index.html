@@ -191,12 +191,16 @@ function summary(){
  }).join('')+`<h2>Σύνολο έτους</h2>`+rows(stats(db.entries.filter(e=>e.date.startsWith(y))));
 }
 /* Εισαγωγή εβδομαδιαίου προγράμματος από εικόνα */
-let imp=null,busy='';
+let imp=null,busy='',pick=null;
+/* Λατινικά που μοιάζουν με ελληνικά, και απόσταση δύο λέξεων (πόσα γράμματα διαφέρουν) */
+const greek=t=>norm(t).replace(/[ABEZHIKMNOPTYX]/g,c=>'ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ'['ABEZHIKMNOPTYX'.indexOf(c)]).replace(/ /g,'');
+function dist(a,b){let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const q=[i];for(let j=1;j<=b.length;j++)q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]));p=q}return p[b.length]}
 const HOL=['01-01','01-06','03-25','05-01','08-15','10-28','12-25','12-26'];
 const norm=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^Α-ΩA-Z ]/g,' ').replace(/\s+/g,' ').trim();
 const addDays=(d,n)=>{const x=new Date(d+'T12:00');x.setDate(x.getDate()+n);return iso(x)};
 function importView(){
  let h=`<h2>Εισαγωγή προγράμματος</h2>${field('who','Επίθετο','text',db.set.name||'')}<label>Εικόνα ή φωτογραφία προγράμματος (χρειάζεται internet)<input type="file" id="sched" accept="image/*"></label><p role="status">${esc(busy)}</p>`;
+ if(pick)h+='<h2>Πατήστε το όνομά σας</h2>'+pick.imgs.map((u,i)=>`<button data-pick="${i}" style="display:block;width:100%;margin:6px 0;background:#fff"><img src="${u}" alt="Γραμμή ${i+1}" style="max-width:100%;max-height:48px"></button>`).join('');
  if(imp)h+=`<h2>Ελέγξτε: ${esc(imp.name)}</h2>${field('monday','Ημερομηνία Δευτέρας','date',imp.monday)}`+
   ['Δευτέρα','Τρίτη','Τετάρτη','Πέμπτη','Παρασκευή','Σάββατο','Κυριακή'].map((d,i)=>field('d'+i,d,'text',imp.days[i])).join('')+
   '<p>Μορφή: 08:00-16:00, ή 10:00-14:00 17:00-21:00, ή ΡΕΠΟ, ή ΑΔΕΙΑ, ή ΑΡΓΙΑ.</p><button class="p" id="confirm">Καταχώρηση εβδομάδας</button>';
@@ -271,19 +275,31 @@ async function readSchedule(file,who){
   if(!rows.length)throw Error('Δεν βρέθηκε ο πίνακας. Βγάλτε τη φωτογραφία από ευθεία, με όλο τον πίνακα και καλό φως.');
   worker=await Tesseract.createWorker(['ell','eng']);
   await worker.setParameters({tessedit_pageseg_mode:'6'});
+  let shot='';
   const ocr=async(x0,x1,y0,y1)=>{
    const d=document.createElement('canvas'),m=6;d.width=(x1-x0-2*m)*3+40;d.height=(y1-y0-2*m)*3+40;
    const q=d.getContext('2d');q.fillStyle='#fff';q.fillRect(0,0,d.width,d.height);
    q.drawImage(c,x0+m,y0+m,x1-x0-2*m,y1-y0-2*m,20,20,d.width-40,d.height-40);
+   shot=d.toDataURL('image/jpeg',.8);
    return (await worker.recognize(d)).data.text;
   };
   say('Αναζήτηση επιθέτου…');
-  const found=[];
   const cell=(col,row)=>{const x=(col[0]+col[1])>>1;return ocr(col[0],col[1],row.top[x],row.bot[x])};
-  for(const row of rows){const n=norm(await cell(row.name,row));if(n&&(' '+n).includes(' '+who))found.push({n,row})}
-  const exact=found.filter(f=>f.n===who),hit=exact.length===1?exact:found;
-  if(!hit.length)throw Error('Δεν βρέθηκε το επίθετο στο πρόγραμμα.');
-  if(hit.length>1)throw Error('Βρέθηκαν πολλοί: '+hit.map(f=>f.n).join(', ')+'. Γράψτε το πλήρες όνομα.');
+  const found=[],imgs=[],q=greek(who);
+  for(const row of rows){
+   const raw=await cell(row.name,row),n=norm(raw),g=greek(raw);
+   if(!n)continue;
+   const score=g.includes(q)?0:Math.min(dist(q,g),dist(q,g.slice(0,q.length)));
+   found.push({n,row,score});imgs.push(shot);
+  }
+  const best=Math.min(...found.map(f=>f.score));
+  let hit=found.filter(f=>f.score===best);
+  if(hit.length!==1||best>Math.min(3,Math.floor(q.length/3))){
+   say('Δεν βρέθηκε με βεβαιότητα το επίθετο. Επιλέξτε το από τη λίστα.');
+   const i=await new Promise(done=>{pick={imgs,done};render()});
+   if(i===null)return;
+   hit=[found[i]];
+  }
   say('Ανάγνωση βαρδιών…');
   const title=await ocr(Math.round(w*.05),Math.round(w*.95),0,Math.round(h*.07));
   const dates=[...title.matchAll(/(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?/g)];
@@ -374,6 +390,7 @@ document.addEventListener('click',ev=>{
  else if(d.edit){editId=+d.edit;sel=db.entries.find(e=>e.id===editId).date;tab='cal';render();$('add').scrollIntoView()}
  else if(d.del){if(b.textContent==='✕'){b.textContent='Διαγραφή;';return}db.entries=db.entries.filter(e=>e.id!==+d.del);editId=null;save();render()}
  else if(b.id==='add')add();
+ else if(d.pick&&pick){const done=pick.done,i=+d.pick;pick=null;render();done(i)}
  else if(b.id==='confirm')confirmImport();
  else if(b.id==='ics')reminders();
  else if(b.id==='saveset'){['salary','legal','night','sunday','leave','ded'].forEach(k=>db.set[k]=+val(k)||0);db.set.fuelPay=$('f_fuelPay').checked;db.set.notify=$('f_notify').checked;save();b.textContent='Αποθηκεύτηκαν'}
@@ -381,7 +398,7 @@ document.addEventListener('click',ev=>{
  else if(b.id==='csv'){const q=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};download('kafsima-'+month+'.csv','\ufeff'+[['Ημερομηνία','Ποσό','Λίτρα','Τιμολόγιο','Πρατήριο','Χλμ'],...inMonth().filter(e=>e.type==='fuel').map(e=>[dmy(e.date),String(e.amount).replace('.',','),String(e.liters).replace('.',','),e.invoice,e.station,e.km])].map(r=>r.map(q).join(';')).join('\n'),'text/csv')}
 });
 document.addEventListener('change',ev=>{
- if(ev.target.id==='sched'&&ev.target.files[0]){const who=norm(val('who'));if(!who)return $('warn').textContent='Γράψτε πρώτα το επίθετο και διαλέξτε ξανά την εικόνα.';$('warn').textContent='';db.set.name=val('who');save();imp=null;readSchedule(ev.target.files[0],who);return}
+ if(ev.target.id==='sched'&&ev.target.files[0]){const who=norm(val('who'));if(!who)return $('warn').textContent='Γράψτε πρώτα το επίθετο και διαλέξτε ξανά την εικόνα.';$('warn').textContent='';db.set.name=val('who');save();imp=null;if(pick){pick.done(null);pick=null}render();readSchedule(ev.target.files[0],who);return}
  if(ev.target.id!=='imp'||!ev.target.files[0])return;
  ev.target.files[0].text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.entries)||!d.set)throw 0;d.entries.forEach(e=>{e.id=+e.id;if(!T[e.type])throw 0});db=d;save();render()}).catch(()=>$('warn').textContent='Το αρχείο δεν είναι έγκυρο αντίγραφο.');
 });
