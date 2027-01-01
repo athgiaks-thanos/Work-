@@ -94,7 +94,7 @@ function syncNotes(){
   if(list.length)await N.schedule({notifications:list.slice(0,60)});
  }).catch(()=>{$('warn').textContent='Οι ειδοποιήσεις δεν προγραμματίστηκαν.'});
 }
-function save(){syncNotes();try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){$('warn').textContent='Η αποθήκευση δεν λειτουργεί. Κάντε «Εξαγωγή αντιγράφου» πριν κλείσετε.'}}
+function save(){db.ts=Date.now();P.Preferences?.set({key:KEY,value:JSON.stringify(db)});syncNotes();try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){$('warn').textContent='Η αποθήκευση δεν λειτουργεί. Κάντε «Εξαγωγή αντιγράφου» πριν κλείσετε.'}}
 const pad=n=>String(n).padStart(2,'0');
 const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -443,7 +443,12 @@ document.addEventListener('change',ev=>{
  if(ev.target.id!=='imp'||!ev.target.files[0])return;
  ev.target.files[0].text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.entries)||!d.set)throw 0;d.entries.forEach(e=>{e.id=+e.id;if(!T[e.type])throw 0});db=d;save();render()}).catch(()=>$('warn').textContent='Το αρχείο δεν είναι έγκυρο αντίγραφο.');
 });
-render();syncNotes();
+/* Στο APK υπάρχει και μόνιμο αντίγραφο του Android: κρατάμε το νεότερο */
+async function start(){
+ try{const v=(await P.Preferences?.get({key:KEY}))?.value;if(v){const d=JSON.parse(v);if((d.ts||0)>(db.ts||0))db=d}}catch(e){}
+ render();syncNotes();
+}
+render();start();
 </script>
 </body>
 </html>
