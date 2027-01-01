@@ -156,12 +156,12 @@ function fuel(){
  return `<h2>Τιμολόγια καυσίμων</h2><div class="tot big"><span>Σύνολο μήνα</span><span>${eur(a)}</span></div><div class="tot"><span>Λίτρα</span><span>${li.toFixed(2)}</span></div>${l.map(itemHTML).join('')||'<p>Δεν υπάρχουν τιμολόγια αυτόν τον μήνα.</p>'}<button class="p" id="csv">Εξαγωγή μήνα σε CSV</button>`;
 }
 /* Πραγματικά ποσά από την απόδειξη, ανά μήνα */
-const ACT=[['base','Βασικός μισθός'],['night','Νυχτερινά'],['sunday','Κυριακές/αργίες'],['other','Λοιπές αποδοχές'],['gross','Μικτά'],['ded','Κρατήσεις'],['net','Καθαρά (πληρωτέο)']];
+const ACT=[['base','Βασικός μισθός'],['night','Νυχτερινά'],['sunday','Κυριακές/αργίες'],['other','Λοιπές αποδοχές'],['xmas','Δώρο Χριστουγέννων'],['easter','Δώρο Πάσχα'],['allow','Επίδομα αδείας'],['gross','Μικτά'],['ded','Κρατήσεις'],['net','Καθαρά (πληρωτέο)']];
 const num=v=>{v=v.replace(/[€\s]/g,'');if(v.includes(','))v=v.replace(/\./g,'').replace(',','.');return v===''?'':Number(v)};
 function actualView(est){
  const a=db.actual?.[month]||{};
  return `<h2>Πραγματικά ποσά από την απόδειξη (€)</h2>`+ACT.map(([k,l])=>`<label>${l}${est[k]!=null?' (εκτίμηση '+eur(est[k])+')':''}<input id="f_a_${k}" inputmode="decimal" value="${esc(String(a[k]??'').replace('.',','))}"></label>`).join('')+
- (a.net!==undefined&&a.net!==''?`<div class="tot big"><span>Διαφορά καθαρών από εκτίμηση</span><span>${eur(a.net-est.net)}</span></div>`:'')+`<button class="p" id="saveact">Αποθήκευση μήνα</button>`;
+ (a.net!==undefined&&a.net!==''&&!(a.xmas||a.easter||a.allow)?`<div class="tot big"><span>Διαφορά καθαρών από εκτίμηση</span><span>${eur(a.net-est.net)}</span></div>`:'')+`<button class="p" id="saveact">Αποθήκευση μήνα</button>`;
 }
 function saveActual(){
  const a={};
@@ -181,7 +181,7 @@ function pay(){
  const used=db.entries.filter(e=>e.type==='leave'&&e.kind==='Κανονική'&&e.date.startsWith(month.slice(0,4))).length;
  const row=(a,b,c='')=>`<div class="tot ${c}"><span>${a}</span><span>${b}</span></div>`;
  return `<h2>Μισθοδοσία μήνα (εκτίμηση)</h2>`+row('Βασικός μισθός',eur(s.salary))+row('Ωρομίσθιο',eur(h))+row('Ώρες εργασίας',hrs(tot))+row(`Νυχτερινά ${hrs(night)}`,'+'+eur(nE))+row(`Κυριακές/αργίες ${hrs(sun)}`,'+'+eur(sE))+row('Άνευ αποδοχών','−'+eur(unpaid))+row('Μικτά',eur(gross),'big')+(s.fuelPay?row('Επιστροφή καυσίμων',eur(fu)):'')+row('Πληρωτέο μετά τις κρατήσεις',eur(net),'big')+
- `<h2>Σύνοψη</h2>`+row('Ρεπό μήνα',l.filter(e=>e.type==='repo').length)+row('Άδειες μήνα (ημέρες)',l.filter(e=>e.type==='leave'&&e.kind!=='Αργία').length)+row('Αργίες μήνα',l.filter(e=>e.kind==='Αργία').length)+row(`Υπόλοιπο κανονικής ${month.slice(0,4)}`,s.leave-used+' από '+s.leave)+actualView({base:s.salary,night:nE,sunday:sE,gross,ded:gross*s.ded/100,net});
+ `<h2>Σύνοψη</h2>`+row('Ρεπό μήνα',l.filter(e=>e.type==='repo').length)+row('Άδειες μήνα (ημέρες)',l.filter(e=>e.type==='leave'&&e.kind!=='Αργία').length)+row('Αργίες μήνα',l.filter(e=>e.kind==='Αργία').length)+row(`Υπόλοιπο κανονικής ${month.slice(0,4)}`,s.leave-used+' από '+s.leave)+actualView({base:s.salary,xmas:s.salary*1.04166,easter:s.salary/2*1.04166,allow:s.salary/2,night:nE,sunday:sE,gross,ded:gross*s.ded/100,net});
 }
 function settings(){
  const s=db.set;
@@ -221,7 +221,7 @@ function summary(){
   const gross=s.salary+t.night/60*lh*s.night/100+t.sun/60*lh*s.sunday/100-t.unpaid*s.salary/25;
   const name=new Date(m+'-01T12:00').toLocaleDateString('el-GR',{month:'long'});
   return `<details class="item" style="border-color:var(--acc)" ${m===month?'open':''}><summary><b>${name}</b><small>${hrs(t.min)}, καύσιμα ${eur(t.fuel)}, μικτά ${eur(gross)}</small></summary>${rows(t)}${row('Μικτά (εκτίμηση)',eur(gross))}${db.actual?.[m]?.gross!=null?row('Μικτά (απόδειξη)',eur(db.actual[m].gross)):''}${db.actual?.[m]?.net!=null?row('Καθαρά (απόδειξη)',eur(db.actual[m].net)):''}</details>`;
- }).join('')+`<h2>Σύνολο έτους</h2>`+rows(stats(db.entries.filter(e=>e.date.startsWith(y))))+charts;
+ }).join('')+`<h2>Σύνολο έτους</h2>`+rows(stats(db.entries.filter(e=>e.date.startsWith(y))))+[['xmas','Δώρο Χριστουγέννων'],['easter','Δώρο Πάσχα'],['allow','Επίδομα αδείας']].map(([k,l])=>{const v=Object.entries(db.actual||{}).filter(([m])=>m.startsWith(y)).reduce((n,[,a])=>n+(a[k]||0),0);return v?row(l,eur(v)):''}).join('')+charts;
 }
 /* Εισαγωγή εβδομαδιαίου προγράμματος από εικόνα */
 let imp=null,busy='',pick=null;
