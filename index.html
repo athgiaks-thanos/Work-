@@ -77,34 +77,20 @@ const notes=()=>[[db.set.t1||'',db.set.d1??1],[db.set.t2||'',db.set.d2??0]];
 function noteTimes(date){
  return notes().flatMap(([t,before],k)=>{if(!t)return [];const at=new Date(date+'T'+t);at.setDate(at.getDate()-before);return at>new Date()?[{at,k,title:(before?'Αύριο ':'Σήμερα ')+dmy(date)}]:[]});
 }
-function syncNotes(){
- const N=P.LocalNotifications;if(!N)return;
+function syncNotes(force){
+ const C=P.WorkCal;if(!C)return;
  queue=queue.then(async()=>{
-  const old=(await N.getPending()).notifications;
-  if(old.length)await N.cancel({notifications:old.map(n=>({id:n.id}))});
-  if(db.set.notify===false)return;
-  if((await N.requestPermissions()).display!=='granted'){$('warn').textContent='Επιτρέψτε τις ειδοποιήσεις από τις ρυθμίσεις του Android.';return}
   const byDate={};
   db.entries.filter(e=>e.type!=='fuel').forEach(e=>(byDate[e.date]??=[]).push(e.type==='shift'?e.start+'-'+e.end:e.kind==='Αργία'?'Αργία':T[e.type][0]));
-  const list=[];
-  for(const [date,l] of Object.entries(byDate).sort()){
-   for(const n of noteTimes(date))list.push({id:+date.replace(/-/g,'')*10+n.k,title:n.title,body:l.sort().join(' και '),schedule:{at:n.at,allowWhileIdle:true}});
-  }
-  list.sort((a,b)=>a.schedule.at-b.schedule.at);
-  if(list.length)await N.schedule({notifications:list.slice(0,60)});
- }).catch(()=>{$('warn').textContent='Οι ειδοποιήσεις δεν προγραμματίστηκαν.'});
-}
-async function testNote(){
- const out=t=>{const e=$('diag');if(e)e.textContent=t},N=P.LocalNotifications;
- if(!N)return out('Οι ειδοποιήσεις λειτουργούν μόνο στο APK.');
- try{
-  const perm=(await N.requestPermissions()).display;
-  if(perm!=='granted')return out('Άδεια ειδοποιήσεων: ΟΧΙ. Ενεργοποιήστε την από τις ρυθμίσεις του Android.');
-  let exact='άγνωστη';try{exact=(await N.checkExactNotificationSetting()).exact_alarm==='granted'?'ΝΑΙ':'ΟΧΙ'}catch(e){}
-  await N.schedule({notifications:[{id:1,title:'Δοκιμή WorkList',body:'Οι ειδοποιήσεις λειτουργούν.',schedule:{at:new Date(Date.now()+60000),allowWhileIdle:true}}]});
-  const p=(await N.getPending()).notifications;
-  out('Άδεια: ΝΑΙ. Ακριβής ώρα: '+exact+'. Προγραμματισμένες: '+p.length+'. Η δοκιμή θα έρθει σε 1 λεπτό.');
- }catch(e){out('Σφάλμα: '+(e.message||e))}
+  const events=[];
+  if(db.set.notify!==false)for(const [date,l] of Object.entries(byDate).sort())
+   for(const n of noteTimes(date))events.push({time:n.at.getTime(),title:n.title+': '+l.sort().join(' και ')});
+  const sig=JSON.stringify(events);
+  if(!force&&sig===localStorage.getItem(KEY+'cal'))return;
+  const res=await C.sync({events});
+  localStorage.setItem(KEY+'cal',sig);
+  $('warn').textContent='Υπενθυμίσεις στο ημερολόγιο του κινητού: '+res.count;
+ }).catch(e=>{$('warn').textContent='Ημερολόγιο: '+(e.message||'η εγγραφή απέτυχε.')});
 }
 function save(){db.ts=Date.now();P.Preferences?.set({key:KEY,value:JSON.stringify(db)});syncNotes();try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){$('warn').textContent='Η αποθήκευση δεν λειτουργεί. Κάντε «Εξαγωγή αντιγράφου» πριν κλείσετε.'}}
 const pad=n=>String(n).padStart(2,'0');
@@ -166,7 +152,7 @@ function calendar(){
  const next=db.entries.filter(x=>x.date===iso(tm)&&x.type!=='fuel').map(x=>x.type==='shift'?x.start+'–'+x.end:x.kind==='Αργία'?'Αργία':T[x.type][0]).join(' και ');
  return `<div class="hero"><small>Αύριο, ${dmy(iso(tm))}</small>${esc(next||'Δεν έχει καταχωρηθεί βάρδια')}</div><div class="grid">${g}</div><h2>${dmy(sel)}</h2>${list}<h2>${editId?'Επεξεργασία':'Νέα καταχώρηση'}</h2>
  <div class="row">${Object.keys(T).map(k=>`<button data-type="${k}" class="${k===type?'p':''}" style="margin:0;padding:6px">${T[k][0]}</button>`).join('')}</div>${f}
- <button class="p" id="add">${editId?'Αποθήκευση αλλαγών':'Προσθήκη'}</button>${db.set.notify!==false&&!P.LocalNotifications?'<button class="p" id="ics">Υπενθυμίσεις (αρχείο .ics)</button>':''}`;
+ <button class="p" id="add">${editId?'Αποθήκευση αλλαγών':'Προσθήκη'}</button>${db.set.notify!==false&&!P.WorkCal?'<button class="p" id="ics">Υπενθυμίσεις (αρχείο .ics)</button>':''}`;
 }
 function fuel(){
  const l=inMonth().filter(e=>e.type==='fuel');
@@ -203,7 +189,7 @@ function pay(){
 }
 function settings(){
  const s=db.set;
- return `<h2>Ρυθμίσεις</h2>`+field('salary','Μικτός μηνιαίος μισθός (€)','number',s.salary)+field('legal','Νόμιμος μισθός για τις προσαυξήσεις (€), 0 = ίδιος με τον μικτό','number',s.legal||0)+field('night','Προσαύξηση νυχτερινών (%)','number',s.night)+field('sunday','Προσαύξηση Κυριακής/αργίας (%)','number',s.sunday)+field('leave','Ημέρες κανονικής άδειας τον χρόνο','number',s.leave)+field('ded','Κρατήσεις (%), βάλτε όσο δείχνει η απόδειξή σας','number',s.ded)+`<label class="chk"><input type="checkbox" id="f_fuelPay" ${s.fuelPay?'checked':''}> Τα καύσιμα μου επιστρέφονται με τον μισθό</label><label class="chk"><input type="checkbox" id="f_notify" ${s.notify!==false?'checked':''}> Ειδοποιήσεις ενεργές</label>`+notes().map(([t,before],k)=>timePick('t'+(k+1),(k+1)+'η ειδοποίηση (-- = καμία)',t)+`<label>Πότε<select id="f_d${k+1}"><option value="1" ${before?'selected':''}>Την προηγούμενη ημέρα</option><option value="0" ${before?'':'selected'}>Την ίδια ημέρα</option></select></label>`).join('')+`<button class="p" id="saveset">Αποθήκευση ρυθμίσεων</button><button class="p" id="test">Δοκιμή ειδοποίησης σε 1 λεπτό</button><p id="diag" role="status"></p><h2>Αντίγραφο ασφαλείας</h2><button class="p" id="exp">Εξαγωγή αντιγράφου</button><label>Επαναφορά από αρχείο<input type="file" id="imp" accept=".json"></label>`;
+ return `<h2>Ρυθμίσεις</h2>`+field('salary','Μικτός μηνιαίος μισθός (€)','number',s.salary)+field('legal','Νόμιμος μισθός για τις προσαυξήσεις (€), 0 = ίδιος με τον μικτό','number',s.legal||0)+field('night','Προσαύξηση νυχτερινών (%)','number',s.night)+field('sunday','Προσαύξηση Κυριακής/αργίας (%)','number',s.sunday)+field('leave','Ημέρες κανονικής άδειας τον χρόνο','number',s.leave)+field('ded','Κρατήσεις (%), βάλτε όσο δείχνει η απόδειξή σας','number',s.ded)+`<label class="chk"><input type="checkbox" id="f_fuelPay" ${s.fuelPay?'checked':''}> Τα καύσιμα μου επιστρέφονται με τον μισθό</label><label class="chk"><input type="checkbox" id="f_notify" ${s.notify!==false?'checked':''}> Ειδοποιήσεις ενεργές</label>`+notes().map(([t,before],k)=>timePick('t'+(k+1),(k+1)+'η ειδοποίηση (-- = καμία)',t)+`<label>Πότε<select id="f_d${k+1}"><option value="1" ${before?'selected':''}>Την προηγούμενη ημέρα</option><option value="0" ${before?'':'selected'}>Την ίδια ημέρα</option></select></label>`).join('')+`<button class="p" id="saveset">Αποθήκευση ρυθμίσεων</button><h2>Αντίγραφο ασφαλείας</h2><button class="p" id="exp">Εξαγωγή αντιγράφου</button><label>Επαναφορά από αρχείο<input type="file" id="imp" accept=".json"></label>`;
 }
 function summary(){
  const s=db.set,y=month.slice(0,4),lh=(s.legal||s.salary)*0.006;
@@ -386,7 +372,7 @@ function confirmImport(){
  const dates=new Set(out.map(e=>e.date));
  db.entries=db.entries.filter(e=>e.type==='fuel'||!dates.has(e.date)).concat(out);
  sel=monday;month=sel.slice(0,7);imp=null;tab='cal';$('warn').textContent='';save();render();
- if(db.set.notify!==false&&!P.LocalNotifications)reminders();
+ if(db.set.notify!==false&&!P.WorkCal)reminders();
 }
 /* Υπενθυμίσεις: αρχείο .ics με ειδοποίηση στις 19:00 της προηγούμενης */
 function reminders(){
@@ -440,12 +426,12 @@ document.addEventListener('click',ev=>{
  else if(d.edit){editId=+d.edit;sel=db.entries.find(e=>e.id===editId).date;tab='cal';render();$('add').scrollIntoView()}
  else if(d.del){if(b.textContent==='✕'){b.textContent='Διαγραφή;';return}db.entries=db.entries.filter(e=>e.id!==+d.del);editId=null;save();render()}
  else if(b.id==='add')add();
- else if(b.id==='test')testNote();
+ 
  else if(b.id==='saveact')saveActual();
  else if(d.pick&&pick){const done=pick.done,i=+d.pick;pick=null;render();done(i)}
  else if(b.id==='confirm')confirmImport();
  else if(b.id==='ics')reminders();
- else if(b.id==='saveset'){['salary','legal','night','sunday','leave','ded'].forEach(k=>db.set[k]=+val(k)||0);db.set.fuelPay=$('f_fuelPay').checked;db.set.notify=$('f_notify').checked;
+ else if(b.id==='saveset'){localStorage.removeItem(KEY+'cal');['salary','legal','night','sunday','leave','ded'].forEach(k=>db.set[k]=+val(k)||0);db.set.fuelPay=$('f_fuelPay').checked;db.set.notify=$('f_notify').checked;
   const times=['t1','t2'].map(k=>val(k+'h')?val(k+'h')+':'+(val(k+'m')||'00'):'');
   [db.set.t1,db.set.t2]=times;db.set.d1=+val('d1');db.set.d2=+val('d2');$('warn').textContent='';save();b.textContent='Αποθηκεύτηκαν'}
  else if(b.id==='exp')download('imerologio-'+iso(new Date())+'.json',JSON.stringify(db),'application/json');
