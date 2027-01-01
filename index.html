@@ -94,6 +94,18 @@ function syncNotes(){
   if(list.length)await N.schedule({notifications:list.slice(0,60)});
  }).catch(()=>{$('warn').textContent='Οι ειδοποιήσεις δεν προγραμματίστηκαν.'});
 }
+async function testNote(){
+ const out=t=>{const e=$('diag');if(e)e.textContent=t},N=P.LocalNotifications;
+ if(!N)return out('Οι ειδοποιήσεις λειτουργούν μόνο στο APK.');
+ try{
+  const perm=(await N.requestPermissions()).display;
+  if(perm!=='granted')return out('Άδεια ειδοποιήσεων: ΟΧΙ. Ενεργοποιήστε την από τις ρυθμίσεις του Android.');
+  let exact='άγνωστη';try{exact=(await N.checkExactNotificationSetting()).exact_alarm==='granted'?'ΝΑΙ':'ΟΧΙ'}catch(e){}
+  await N.schedule({notifications:[{id:1,title:'Δοκιμή WorkList',body:'Οι ειδοποιήσεις λειτουργούν.',schedule:{at:new Date(Date.now()+60000),allowWhileIdle:true}}]});
+  const p=(await N.getPending()).notifications;
+  out('Άδεια: ΝΑΙ. Ακριβής ώρα: '+exact+'. Προγραμματισμένες: '+p.length+'. Η δοκιμή θα έρθει σε 1 λεπτό.');
+ }catch(e){out('Σφάλμα: '+(e.message||e))}
+}
 function save(){db.ts=Date.now();P.Preferences?.set({key:KEY,value:JSON.stringify(db)});syncNotes();try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){$('warn').textContent='Η αποθήκευση δεν λειτουργεί. Κάντε «Εξαγωγή αντιγράφου» πριν κλείσετε.'}}
 const pad=n=>String(n).padStart(2,'0');
 const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
@@ -191,7 +203,7 @@ function pay(){
 }
 function settings(){
  const s=db.set;
- return `<h2>Ρυθμίσεις</h2>`+field('salary','Μικτός μηνιαίος μισθός (€)','number',s.salary)+field('legal','Νόμιμος μισθός για τις προσαυξήσεις (€), 0 = ίδιος με τον μικτό','number',s.legal||0)+field('night','Προσαύξηση νυχτερινών (%)','number',s.night)+field('sunday','Προσαύξηση Κυριακής/αργίας (%)','number',s.sunday)+field('leave','Ημέρες κανονικής άδειας τον χρόνο','number',s.leave)+field('ded','Κρατήσεις (%), βάλτε όσο δείχνει η απόδειξή σας','number',s.ded)+`<label class="chk"><input type="checkbox" id="f_fuelPay" ${s.fuelPay?'checked':''}> Τα καύσιμα μου επιστρέφονται με τον μισθό</label><label class="chk"><input type="checkbox" id="f_notify" ${s.notify!==false?'checked':''}> Ειδοποιήσεις ενεργές</label>`+notes().map(([t,before],k)=>timePick('t'+(k+1),(k+1)+'η ειδοποίηση (-- = καμία)',t)+`<label>Πότε<select id="f_d${k+1}"><option value="1" ${before?'selected':''}>Την προηγούμενη ημέρα</option><option value="0" ${before?'':'selected'}>Την ίδια ημέρα</option></select></label>`).join('')+`<button class="p" id="saveset">Αποθήκευση ρυθμίσεων</button><h2>Αντίγραφο ασφαλείας</h2><button class="p" id="exp">Εξαγωγή αντιγράφου</button><label>Επαναφορά από αρχείο<input type="file" id="imp" accept=".json"></label>`;
+ return `<h2>Ρυθμίσεις</h2>`+field('salary','Μικτός μηνιαίος μισθός (€)','number',s.salary)+field('legal','Νόμιμος μισθός για τις προσαυξήσεις (€), 0 = ίδιος με τον μικτό','number',s.legal||0)+field('night','Προσαύξηση νυχτερινών (%)','number',s.night)+field('sunday','Προσαύξηση Κυριακής/αργίας (%)','number',s.sunday)+field('leave','Ημέρες κανονικής άδειας τον χρόνο','number',s.leave)+field('ded','Κρατήσεις (%), βάλτε όσο δείχνει η απόδειξή σας','number',s.ded)+`<label class="chk"><input type="checkbox" id="f_fuelPay" ${s.fuelPay?'checked':''}> Τα καύσιμα μου επιστρέφονται με τον μισθό</label><label class="chk"><input type="checkbox" id="f_notify" ${s.notify!==false?'checked':''}> Ειδοποιήσεις ενεργές</label>`+notes().map(([t,before],k)=>timePick('t'+(k+1),(k+1)+'η ειδοποίηση (-- = καμία)',t)+`<label>Πότε<select id="f_d${k+1}"><option value="1" ${before?'selected':''}>Την προηγούμενη ημέρα</option><option value="0" ${before?'':'selected'}>Την ίδια ημέρα</option></select></label>`).join('')+`<button class="p" id="saveset">Αποθήκευση ρυθμίσεων</button><button class="p" id="test">Δοκιμή ειδοποίησης σε 1 λεπτό</button><p id="diag" role="status"></p><h2>Αντίγραφο ασφαλείας</h2><button class="p" id="exp">Εξαγωγή αντιγράφου</button><label>Επαναφορά από αρχείο<input type="file" id="imp" accept=".json"></label>`;
 }
 function summary(){
  const s=db.set,y=month.slice(0,4),lh=(s.legal||s.salary)*0.006;
@@ -428,6 +440,7 @@ document.addEventListener('click',ev=>{
  else if(d.edit){editId=+d.edit;sel=db.entries.find(e=>e.id===editId).date;tab='cal';render();$('add').scrollIntoView()}
  else if(d.del){if(b.textContent==='✕'){b.textContent='Διαγραφή;';return}db.entries=db.entries.filter(e=>e.id!==+d.del);editId=null;save();render()}
  else if(b.id==='add')add();
+ else if(b.id==='test')testNote();
  else if(b.id==='saveact')saveActual();
  else if(d.pick&&pick){const done=pick.done,i=+d.pick;pick=null;render();done(i)}
  else if(b.id==='confirm')confirmImport();
