@@ -127,6 +127,12 @@ function itemHTML(e){
 }
 const field=(n,l,t='text',v='')=>`<label>${l}<input id="f_${n}" type="${t}" ${t==='number'?'step="any" min="0" inputmode="decimal"':''} value="${esc(v)}"></label>`;
 
+/* Ώρα με δύο λίστες (ώρα : λεπτά), πάντα 24ωρο */
+function timePick(n,label,value){
+ const [h='',m='']=value.split(':');
+ const list=(id,count,cur,name)=>`<select id="f_${id}" aria-label="${name}" style="width:96px;text-align:center"><option value="">--</option>${[...Array(count).keys()].map(i=>`<option ${pad(i)===cur?'selected':''}>${pad(i)}</option>`).join('')}</select>`;
+ return `<label>${label}</label><div style="display:flex;align-items:center;gap:8px">${list(n+'h',24,h,'Ώρα')}<b style="font-size:1.4rem">:</b>${list(n+'m',60,m,'Λεπτά')}</div>`;
+}
 function calendar(){
  const [y,m]=month.split('-').map(Number),first=(new Date(y,m-1,1).getDay()+6)%7,n=new Date(y,m,0).getDate();
  let g=['Δε','Τρ','Τε','Πε','Πα','Σα','Κυ'].map(d=>`<b>${d}</b>`).join('')+'<span></span>'.repeat(first);
@@ -185,7 +191,7 @@ function pay(){
 }
 function settings(){
  const s=db.set;
- return `<h2>Ρυθμίσεις</h2>`+field('salary','Μικτός μηνιαίος μισθός (€)','number',s.salary)+field('legal','Νόμιμος μισθός για τις προσαυξήσεις (€), 0 = ίδιος με τον μικτό','number',s.legal||0)+field('night','Προσαύξηση νυχτερινών (%)','number',s.night)+field('sunday','Προσαύξηση Κυριακής/αργίας (%)','number',s.sunday)+field('leave','Ημέρες κανονικής άδειας τον χρόνο','number',s.leave)+field('ded','Κρατήσεις (%), βάλτε όσο δείχνει η απόδειξή σας','number',s.ded)+`<label class="chk"><input type="checkbox" id="f_fuelPay" ${s.fuelPay?'checked':''}> Τα καύσιμα μου επιστρέφονται με τον μισθό</label><label class="chk"><input type="checkbox" id="f_notify" ${s.notify!==false?'checked':''}> Ειδοποιήσεις ενεργές</label>`+notes().map(([t,before],k)=>field('t'+(k+1),(k+1)+'η ειδοποίηση, ώρα (24ωρο)'+', κενό = καμία','text',t)+`<label>Πότε<select id="f_d${k+1}"><option value="1" ${before?'selected':''}>Την προηγούμενη ημέρα</option><option value="0" ${before?'':'selected'}>Την ίδια ημέρα</option></select></label>`).join('')+`<button class="p" id="saveset">Αποθήκευση ρυθμίσεων</button><h2>Αντίγραφο ασφαλείας</h2><button class="p" id="exp">Εξαγωγή αντιγράφου</button><label>Επαναφορά από αρχείο<input type="file" id="imp" accept=".json"></label>`;
+ return `<h2>Ρυθμίσεις</h2>`+field('salary','Μικτός μηνιαίος μισθός (€)','number',s.salary)+field('legal','Νόμιμος μισθός για τις προσαυξήσεις (€), 0 = ίδιος με τον μικτό','number',s.legal||0)+field('night','Προσαύξηση νυχτερινών (%)','number',s.night)+field('sunday','Προσαύξηση Κυριακής/αργίας (%)','number',s.sunday)+field('leave','Ημέρες κανονικής άδειας τον χρόνο','number',s.leave)+field('ded','Κρατήσεις (%), βάλτε όσο δείχνει η απόδειξή σας','number',s.ded)+`<label class="chk"><input type="checkbox" id="f_fuelPay" ${s.fuelPay?'checked':''}> Τα καύσιμα μου επιστρέφονται με τον μισθό</label><label class="chk"><input type="checkbox" id="f_notify" ${s.notify!==false?'checked':''}> Ειδοποιήσεις ενεργές</label>`+notes().map(([t,before],k)=>timePick('t'+(k+1),(k+1)+'η ειδοποίηση (-- = καμία)',t)+`<label>Πότε<select id="f_d${k+1}"><option value="1" ${before?'selected':''}>Την προηγούμενη ημέρα</option><option value="0" ${before?'':'selected'}>Την ίδια ημέρα</option></select></label>`).join('')+`<button class="p" id="saveset">Αποθήκευση ρυθμίσεων</button><h2>Αντίγραφο ασφαλείας</h2><button class="p" id="exp">Εξαγωγή αντιγράφου</button><label>Επαναφορά από αρχείο<input type="file" id="imp" accept=".json"></label>`;
 }
 function summary(){
  const s=db.set,y=month.slice(0,4),lh=(s.legal||s.salary)*0.006;
@@ -427,8 +433,7 @@ document.addEventListener('click',ev=>{
  else if(b.id==='confirm')confirmImport();
  else if(b.id==='ics')reminders();
  else if(b.id==='saveset'){['salary','legal','night','sunday','leave','ded'].forEach(k=>db.set[k]=+val(k)||0);db.set.fuelPay=$('f_fuelPay').checked;db.set.notify=$('f_notify').checked;
-  const times=['t1','t2'].map(k=>{const v=val(k),x=v.match(/^([01]?\d|2[0-3])[:.]?([0-5]\d)$/);return !v?'':x?pad(x[1])+':'+x[2]:null});
-  if(times.includes(null)){$('warn').textContent='Γράψτε την ώρα σε 24ωρη μορφή, π.χ. 07:30 ή 19:00.';return}
+  const times=['t1','t2'].map(k=>val(k+'h')?val(k+'h')+':'+(val(k+'m')||'00'):'');
   [db.set.t1,db.set.t2]=times;db.set.d1=+val('d1');db.set.d2=+val('d2');$('warn').textContent='';save();b.textContent='Αποθηκεύτηκαν'}
  else if(b.id==='exp')download('imerologio-'+iso(new Date())+'.json',JSON.stringify(db),'application/json');
  else if(b.id==='csv'){const q=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};download('kafsima-'+month+'.csv','\ufeff'+[['Ημερομηνία','Ποσό','Λίτρα','Τιμολόγιο','Πρατήριο','Χλμ'],...inMonth().filter(e=>e.type==='fuel').map(e=>[dmy(e.date),String(e.amount).replace('.',','),String(e.liters).replace('.',','),e.invoice,e.station,e.km])].map(r=>r.map(q).join(';')).join('\n'),'text/csv')}
