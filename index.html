@@ -80,7 +80,7 @@ function syncNotes(){
   if(db.set.notify===false)return;
   if((await N.requestPermissions()).display!=='granted'){$('warn').textContent='Επιτρέψτε τις ειδοποιήσεις από τις ρυθμίσεις του Android.';return}
   const byDate={};
-  db.entries.filter(e=>e.type!=='fuel').forEach(e=>(byDate[e.date]??=[]).push(e.type==='shift'?e.start+'-'+e.end:T[e.type][0]));
+  db.entries.filter(e=>e.type!=='fuel').forEach(e=>(byDate[e.date]??=[]).push(e.type==='shift'?e.start+'-'+e.end:e.kind==='Αργία'?'Αργία':T[e.type][0]));
   const list=[];
   for(const [date,l] of Object.entries(byDate).sort()){
    const at=new Date(date+'T19:00');at.setDate(at.getDate()-1);
@@ -135,12 +135,12 @@ function calendar(){
  if(e.type)type=e.type;
  let f=field('date','Ημερομηνία','date',e.date||sel);
  if(type==='shift')f+=`<div class="row">${field('start','Έναρξη (24ωρο)','text',e.start||'22:00')}${field('end','Λήξη (24ωρο)','text',e.end||'06:00')}</div><label class="chk"><input type="checkbox" id="f_holiday" ${e.holiday?'checked':''}> Επίσημη αργία</label>`;
- if(type==='leave')f+=`<label>Είδος<select id="f_kind">${['Κανονική','Ασθενείας','Άνευ αποδοχών','Άλλη'].map(k=>`<option ${k===e.kind?'selected':''}>${k}</option>`).join('')}</select></label>`+(e.id?'':field('to','Έως (προαιρετικό)','date'));
+ if(type==='leave')f+=`<label>Είδος<select id="f_kind">${['Κανονική','Αργία','Ασθενείας','Άνευ αποδοχών'].map(k=>`<option ${k===e.kind?'selected':''}>${k}</option>`).join('')}</select></label>`+(e.id?'':field('to','Έως (προαιρετικό)','date'));
  if(type==='fuel')f+=field('amount','Ποσό (€)','number',e.amount)+field('liters','Λίτρα','number',e.liters)+field('invoice','Αριθμός τιμολογίου','text',e.invoice)+field('station','Πρατήριο','text',e.station)+field('km','Χιλιόμετρα οχήματος','number',e.km);
  f+=field('note','Σημείωση','text',e.note);
  const list=db.entries.filter(x=>x.date===sel).map(itemHTML).join('')||'<p>Καμία καταχώρηση. Προσθέστε από τη φόρμα παρακάτω.</p>';
  const tm=new Date();tm.setDate(tm.getDate()+1);
- const next=db.entries.filter(x=>x.date===iso(tm)&&x.type!=='fuel').map(x=>x.type==='shift'?x.start+'–'+x.end:T[x.type][0]).join(' και ');
+ const next=db.entries.filter(x=>x.date===iso(tm)&&x.type!=='fuel').map(x=>x.type==='shift'?x.start+'–'+x.end:x.kind==='Αργία'?'Αργία':T[x.type][0]).join(' και ');
  return `<div class="hero"><small>Αύριο, ${dmy(iso(tm))}</small>${esc(next||'Δεν έχει καταχωρηθεί βάρδια')}</div><div class="grid">${g}</div><h2>${dmy(sel)}</h2>${list}<h2>${editId?'Επεξεργασία':'Νέα καταχώρηση'}</h2>
  <div class="row">${Object.keys(T).map(k=>`<button data-type="${k}" class="${k===type?'p':''}" style="margin:0;padding:6px">${T[k][0]}</button>`).join('')}</div>${f}
  <button class="p" id="add">${editId?'Αποθήκευση αλλαγών':'Προσθήκη'}</button>${db.set.notify!==false&&!P.LocalNotifications?'<button class="p" id="ics">Υπενθυμίσεις στις 19:00 (αρχείο .ics)</button>':''}`;
@@ -161,7 +161,7 @@ function pay(){
  const used=db.entries.filter(e=>e.type==='leave'&&e.kind==='Κανονική'&&e.date.startsWith(month.slice(0,4))).length;
  const row=(a,b,c='')=>`<div class="tot ${c}"><span>${a}</span><span>${b}</span></div>`;
  return `<h2>Μισθοδοσία μήνα (εκτίμηση)</h2>`+row('Βασικός μισθός',eur(s.salary))+row('Ωρομίσθιο',eur(h))+row('Ώρες εργασίας',hrs(tot))+row(`Νυχτερινά ${hrs(night)}`,'+'+eur(nE))+row(`Κυριακές/αργίες ${hrs(sun)}`,'+'+eur(sE))+row('Άνευ αποδοχών','−'+eur(unpaid))+row('Μικτά',eur(gross),'big')+(s.fuelPay?row('Επιστροφή καυσίμων',eur(fu)):'')+row('Πληρωτέο μετά τις κρατήσεις',eur(net),'big')+
- `<h2>Σύνοψη</h2>`+row('Ρεπό μήνα',l.filter(e=>e.type==='repo').length)+row('Άδειες μήνα (ημέρες)',l.filter(e=>e.type==='leave').length)+row(`Υπόλοιπο κανονικής ${month.slice(0,4)}`,s.leave-used+' από '+s.leave);
+ `<h2>Σύνοψη</h2>`+row('Ρεπό μήνα',l.filter(e=>e.type==='repo').length)+row('Άδειες μήνα (ημέρες)',l.filter(e=>e.type==='leave'&&e.kind!=='Αργία').length)+row('Αργίες μήνα',l.filter(e=>e.kind==='Αργία').length)+row(`Υπόλοιπο κανονικής ${month.slice(0,4)}`,s.leave-used+' από '+s.leave);
 }
 function settings(){
  const s=db.set;
@@ -171,16 +171,16 @@ function summary(){
  const s=db.set,y=month.slice(0,4),lh=(s.legal||s.salary)*0.006;
  const row=(a,b)=>`<div class="tot"><span>${a}</span><span>${b}</span></div>`;
  const stats=l=>{
-  const t={shifts:0,min:0,night:0,sun:0,sunDays:0,leave:0,unpaid:0,repo:0,fuel:0,liters:0};
+  const t={shifts:0,min:0,night:0,sun:0,sunDays:0,leave:0,hol:0,unpaid:0,repo:0,fuel:0,liters:0};
   l.forEach(e=>{
    if(e.type==='shift'){const c=calc(e);t.shifts++;t.min+=c.total;t.night+=c.night;t.sun+=c.sun;if(c.sun)t.sunDays++}
-   if(e.type==='leave'){t.leave++;if(e.kind==='Άνευ αποδοχών')t.unpaid++}
+   if(e.type==='leave'){if(e.kind==='Αργία')t.hol++;else t.leave++;if(e.kind==='Άνευ αποδοχών')t.unpaid++}
    if(e.type==='repo')t.repo++;
    if(e.type==='fuel'){t.fuel+=+e.amount;t.liters+=+(e.liters||0)}
   });
   return t;
  };
- const rows=t=>row('Βάρδιες',t.shifts)+row('Ώρες εργασίας',hrs(t.min))+row('Νυχτερινές ώρες',hrs(t.night))+row('Βάρδιες με Κυριακή/αργία',t.sunDays)+row('Ώρες Κυριακής/αργίας',hrs(t.sun))+row('Άδειες (ημέρες)',t.leave)+row('Ρεπό',t.repo)+row('Καύσιμα',eur(t.fuel))+row('Λίτρα',t.liters.toFixed(2));
+ const rows=t=>row('Βάρδιες',t.shifts)+row('Ώρες εργασίας',hrs(t.min))+row('Νυχτερινές ώρες',hrs(t.night))+row('Βάρδιες με Κυριακή/αργία',t.sunDays)+row('Ώρες Κυριακής/αργίας',hrs(t.sun))+row('Άδειες (ημέρες)',t.leave)+row('Αργίες',t.hol)+row('Ρεπό',t.repo)+row('Καύσιμα',eur(t.fuel))+row('Λίτρα',t.liters.toFixed(2));
  const months=[...new Set(db.entries.map(e=>e.date.slice(0,7)).filter(m=>m.startsWith(y)))].sort().reverse();
  if(!months.length)return `<h2>Συγκεντρωτικά ${y}</h2><p>Δεν υπάρχουν καταχωρήσεις. Αλλάξτε έτος με τα βέλη ή προσθέστε από το Ημερολόγιο.</p>`;
  return `<h2>Συγκεντρωτικά ανά μήνα, ${y}</h2>`+months.map(m=>{
@@ -196,25 +196,61 @@ const HOL=['01-01','01-06','03-25','05-01','08-15','10-28','12-25','12-26'];
 const norm=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^Α-ΩA-Z ]/g,' ').replace(/\s+/g,' ').trim();
 const addDays=(d,n)=>{const x=new Date(d+'T12:00');x.setDate(x.getDate()+n);return iso(x)};
 function importView(){
- let h=`<h2>Εισαγωγή προγράμματος</h2>${field('who','Επίθετο','text',db.set.name||'')}<label>Εικόνα προγράμματος (χρειάζεται internet)<input type="file" id="sched" accept="image/*"></label><p role="status">${esc(busy)}</p>`;
+ let h=`<h2>Εισαγωγή προγράμματος</h2>${field('who','Επίθετο','text',db.set.name||'')}<label>Εικόνα ή φωτογραφία προγράμματος (χρειάζεται internet)<input type="file" id="sched" accept="image/*"></label><p role="status">${esc(busy)}</p>`;
  if(imp)h+=`<h2>Ελέγξτε: ${esc(imp.name)}</h2>${field('monday','Ημερομηνία Δευτέρας','date',imp.monday)}`+
   ['Δευτέρα','Τρίτη','Τετάρτη','Πέμπτη','Παρασκευή','Σάββατο','Κυριακή'].map((d,i)=>field('d'+i,d,'text',imp.days[i])).join('')+
-  '<p>Μορφή: 08:00-16:00, ή 10:00-14:00 17:00-21:00, ή ΡΕΠΟ, ή ΑΔΕΙΑ.</p><button class="p" id="confirm">Καταχώρηση εβδομάδας</button>';
+  '<p>Μορφή: 08:00-16:00, ή 10:00-14:00 17:00-21:00, ή ΡΕΠΟ, ή ΑΔΕΙΑ, ή ΑΡΓΙΑ.</p><button class="p" id="confirm">Καταχώρηση εβδομάδας</button>';
  return h;
 }
-/* Θέσεις των γραμμών του πίνακα: σημεία όπου σχεδόν όλα τα pixel είναι σκούρα */
-function lines(px,w,h,vertical,from,to){
- const out=[],n=vertical?w:h;let start=-1;
- for(let i=0;i<=n;i++){
-  let dark=0;
-  if(i<n)for(let j=from;j<to;j++){const k=4*(vertical?j*w+i:i*w+j);if(px[k]*.3+px[k+1]*.59+px[k+2]*.11<190)dark++}
-  const is=dark>(to-from)*.85;
-  if(is&&start<0)start=i;
-  if(!is&&start>=0){out.push([start,i]);start=-1}
- }
+/* Πίνακας: σκούρο pixel = πιο σκούρο από τη γειτονιά του (αντέχει σκιές σε φωτογραφία) */
+function darkMap(px,w,h){
+ const W=w+1,sum=new Float64Array(W*(h+1)),lum=new Float32Array(w*h),out=new Uint8Array(w*h);
+ for(let y=0;y<h;y++){let row=0;for(let x=0;x<w;x++){const k=4*(y*w+x),l=px[k]*.3+px[k+1]*.59+px[k+2]*.11;lum[y*w+x]=l;row+=l;sum[(y+1)*W+x+1]=sum[y*W+x+1]+row}}
+ for(let y=0;y<h;y++){const a=Math.max(0,y-15),b=Math.min(h,y+16);for(let x=0;x<w;x++){const c=Math.max(0,x-15),d=Math.min(w,x+16);
+  const mean=(sum[b*W+d]-sum[a*W+d]-sum[b*W+c]+sum[a*W+c])/((b-a)*(d-c));out[y*w+x]=lum[y*w+x]<mean-18?1:0}}
  return out;
 }
-const gaps=(l,min)=>l.slice(1).map((x,i)=>[l[i][1],x[0]]).filter(g=>g[1]-g[0]>min);
+/* Οριζόντιες γραμμές: βρίσκονται στη στήλη των ονομάτων και ακολουθούνται δεξιά, ακόμη κι αν γέρνουν */
+function rowLines(dk,w,h){
+ const x0=Math.round(w*.05),x1=Math.round(w*.11),found=[];let start=-1;
+ for(let y=0;y<=h;y++){
+  let n=0;if(y<h)for(let x=x0;x<x1;x++)n+=dk[y*w+x]|(y>0?dk[(y-1)*w+x]:0)|(y<h-1?dk[(y+1)*w+x]:0);
+  const is=n>(x1-x0)*.9;
+  if(is&&start<0)start=y;
+  if(!is&&start>=0){found.push(y-start>9?y-2:Math.round((start+y-1)/2));start=-1}
+ }
+ const mid=Math.round((x0+x1)/2),step=8;
+ return found.map(y0=>{
+  const ys=new Int32Array(w).fill(y0);
+  for(const dir of [1,-1]){
+   let y=y0,slope=0,last=mid,lastY=y0;
+   for(let x=mid;x>=0&&x<w;x+=dir*step){
+    const guess=y+slope;let best=-1,score=step*.6;
+    for(let t=Math.round(guess)-3;t<=guess+3;t++){
+     if(t<0||t>=h)continue;let n=0;
+     for(let i=0;i<step;i++){const xx=x+dir*i;if(xx>=0&&xx<w)n+=dk[t*w+xx]}
+     n-=Math.abs(t-guess)*.1;if(n>score){score=n;best=t}
+    }
+    y=best<0?guess:best;
+    if(best>=0&&Math.abs(x-last)>=96){slope=(y-lastY)/Math.abs(x-last)*step;last=x;lastY=y}
+    for(let i=0;i<step;i++){const xx=x+dir*i;if(xx>=0&&xx<w)ys[xx]=Math.round(y)}
+   }
+  }
+  return ys;
+ });
+}
+/* Στήλες μιας γραμμής: τα κενά ανάμεσα στις κάθετες γραμμές */
+function columns(dk,w,top,bot){
+ const l=[];let start=-1;
+ for(let x=0;x<=w;x++){
+  let n=0,len=0;
+  if(x<w)for(let y=top[x]+4;y<bot[x]-4;y++){len++;n+=dk[y*w+x]|(x>0?dk[y*w+x-1]:0)|(x<w-1?dk[y*w+x+1]:0)}
+  const is=len>0&&n>len*.68;
+  if(is&&start<0)start=x;
+  if(!is&&start>=0){l.push([start,x]);start=-1}
+ }
+ return l.slice(1).map((v,i)=>[l[i][1],v[0]]).filter(g=>g[1]-g[0]>w*.015);
+}
 function loadOCR(){
  return window.Tesseract?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>{s.remove();no(Error('Δεν φορτώθηκε η αναγνώριση κειμένου. Ελέγξτε τη σύνδεση.'))};document.head.appendChild(s)});
 }
@@ -223,40 +259,46 @@ async function readSchedule(file,who){
  let worker;
  try{
   say('Φόρτωση αναγνώρισης κειμένου…');await loadOCR();
-  const img=await createImageBitmap(file),k=Math.max(1,2000/img.width),c=document.createElement('canvas');
-  const w=c.width=Math.round(img.width*k),h=c.height=Math.round(img.height*k),g=c.getContext('2d');
+  const img=await createImageBitmap(file),k=2200/img.width,c=document.createElement('canvas');
+  const w=c.width=2200,h=c.height=Math.round(img.height*k),g=c.getContext('2d');
   g.drawImage(img,0,0,w,h);
-  const px=g.getImageData(0,0,w,h).data;
-  const hl=lines(px,w,h,false,Math.round(w*.05),Math.round(w*.95)),rows=gaps(hl,h*.015);
-  if(rows.length<2)throw Error('Δεν βρέθηκε ο πίνακας. Χρησιμοποιήστε το αρχικό αρχείο εικόνας, όχι φωτογραφία χαρτιού.');
-  const cols=gaps(lines(px,w,h,true,rows[1][0],hl[hl.length-1][0]),w*.02);
-  if(cols.length<9)throw Error('Δεν αναγνωρίστηκαν οι στήλες του πίνακα.');
-  const days=cols.slice(-7),nameCol=cols[cols.length-8];
+  const dk=darkMap(g.getImageData(0,0,w,h).data,w,h),hl=rowLines(dk,w,h),rows=[];
+  for(let i=1;i<hl.length;i++){
+   if(hl[i][200]-hl[i-1][200]<h*.018)continue;
+   const cols=columns(dk,w,hl[i-1],hl[i]);
+   if(cols.length>=9)rows.push({top:hl[i-1],bot:hl[i],days:cols.slice(-7),name:cols[cols.length-8]});
+  }
+  if(!rows.length)throw Error('Δεν βρέθηκε ο πίνακας. Βγάλτε τη φωτογραφία από ευθεία, με όλο τον πίνακα και καλό φως.');
   worker=await Tesseract.createWorker(['ell','eng']);
   await worker.setParameters({tessedit_pageseg_mode:'6'});
   const ocr=async(x0,x1,y0,y1)=>{
-   const d=document.createElement('canvas'),m=4;d.width=(x1-x0-2*m)*2+40;d.height=(y1-y0-2*m)*2+40;
+   const d=document.createElement('canvas'),m=6;d.width=(x1-x0-2*m)*3+40;d.height=(y1-y0-2*m)*3+40;
    const q=d.getContext('2d');q.fillStyle='#fff';q.fillRect(0,0,d.width,d.height);
    q.drawImage(c,x0+m,y0+m,x1-x0-2*m,y1-y0-2*m,20,20,d.width-40,d.height-40);
    return (await worker.recognize(d)).data.text;
   };
   say('Αναζήτηση επιθέτου…');
   const found=[];
-  for(const row of rows){const n=norm(await ocr(...nameCol,...row));if(n&&(' '+n).includes(' '+who))found.push({n,row})}
+  const cell=(col,row)=>{const x=(col[0]+col[1])>>1;return ocr(col[0],col[1],row.top[x],row.bot[x])};
+  for(const row of rows){const n=norm(await cell(row.name,row));if(n&&(' '+n).includes(' '+who))found.push({n,row})}
   const exact=found.filter(f=>f.n===who),hit=exact.length===1?exact:found;
   if(!hit.length)throw Error('Δεν βρέθηκε το επίθετο στο πρόγραμμα.');
   if(hit.length>1)throw Error('Βρέθηκαν πολλοί: '+hit.map(f=>f.n).join(', ')+'. Γράψτε το πλήρες όνομα.');
   say('Ανάγνωση βαρδιών…');
-  const title=await ocr(Math.round(w*.05),Math.round(w*.95),0,hl[0][1]<h*.05&&hl[1]?hl[1][0]:hl[0][0]+Math.round(h*.08));
-  const m=title.match(/(\d{1,2})\/(\d{1,2})[\s\S]*?\/(20\d\d)/);
+  const title=await ocr(Math.round(w*.05),Math.round(w*.95),0,Math.round(h*.07));
+  const dates=[...title.matchAll(/(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?/g)];
   let monday='';
-  if(m){let y=+m[3];const e=title.match(/\/(\d{1,2})\/20\d\d/);if(e&&+m[2]>+e[1])y--;monday=y+'-'+pad(m[2])+'-'+pad(m[1])}
+  if(dates.length){
+   const a=dates[0],b=dates[1]||a;let y=+(a[3]||b[3]||new Date().getFullYear());if(y<100)y+=2000;
+   if(!a[3]&&+a[2]>+b[2])y--;
+   monday=y+'-'+pad(a[2])+'-'+pad(a[1]);
+  }
   const vals=[];
-  for(const col of days){
-   const t=await ocr(...col,...hit[0].row),n=norm(t);
-   const times=[...t.matchAll(/(\d{1,2})[:.](\d{2})/g)].map(x=>pad(x[1])+':'+x[2]);
+  for(const col of hit[0].row.days){
+   const t=await cell(col,hit[0].row),n=norm(t);
+   const times=[...t.matchAll(/(?<!\d)([01]?\d|2[0-3])[:.;]?([0-5]\d)(?!\d)/g)].map(x=>pad(x[1])+':'+x[2]);
    const sh=[];for(let i=0;i+1<times.length;i+=2)sh.push(times[i]+'-'+times[i+1]);
-   vals.push(n.includes('ΡΕΠ')?'ΡΕΠΟ':n.includes('ΔΕΙ')?'ΑΔΕΙΑ':times.length%2?'':sh.join(' '));
+   vals.push(n.includes('ΡΕΠ')?'ΡΕΠΟ':n.includes('ΔΕΙ')?'ΑΔΕΙΑ':n.includes('ΑΡΓΙ')?'ΑΡΓΙΑ':times.length%2?'':sh.join(' '));
   }
   imp={name:hit[0].n,monday,days:vals};say('');
  }catch(e){imp=null;say(e.message||'Η ανάγνωση απέτυχε.')}
@@ -268,7 +310,8 @@ function confirmImport(){
  for(let i=0;i<7;i++){
   const v=val('d'+i),date=addDays(monday,i),hol=HOL.includes(date.slice(5)),base={id:Date.now()+i*2,date,note:''},n=norm(v);
   if(n==='ΡΕΠΟ')out.push({...base,type:'repo'});
-  else if(n==='ΑΔΕΙΑ')out.push({...base,type:'leave',kind:hol?'Άλλη':'Κανονική'});
+  else if(n==='ΑΡΓΙΑ')out.push({...base,type:'leave',kind:'Αργία'});
+  else if(n==='ΑΔΕΙΑ')out.push({...base,type:'leave',kind:'Κανονική'});
   else{
    const list=[...v.matchAll(/([01]?\d|2[0-3])[:.]([0-5]\d)\s*[-–—]\s*([01]?\d|2[0-3])[:.]([0-5]\d)/g)];
    if(!list.length||list.length>2)return $('warn').textContent='Διορθώστε την ημέρα '+dmy(date)+'.';
@@ -283,7 +326,7 @@ function confirmImport(){
 /* Υπενθυμίσεις: αρχείο .ics με ειδοποίηση στις 19:00 της προηγούμενης */
 function reminders(){
  const byDate={},now=new Date();
- db.entries.filter(e=>e.type!=='fuel').forEach(e=>(byDate[e.date]??=[]).push(e.type==='shift'?e.start+'-'+e.end:T[e.type][0]));
+ db.entries.filter(e=>e.type!=='fuel').forEach(e=>(byDate[e.date]??=[]).push(e.type==='shift'?e.start+'-'+e.end:e.kind==='Αργία'?'Αργία':T[e.type][0]));
  const stamp=now.toISOString().replace(/[-:]/g,'').slice(0,15)+'Z',ev=[];
  for(const [date,l] of Object.entries(byDate)){
   const d=new Date(date+'T19:00');d.setDate(d.getDate()-1);if(d<=now)continue;
@@ -295,6 +338,7 @@ function reminders(){
 }
 const tabs={imp:['Εισαγωγή',importView],cal:['Ημερολόγιο',calendar],fuel:['Καύσιμα',fuel],sum:['Σύνολα',summary],pay:['Μισθοδοσία',pay],set:['Ρυθμίσεις',settings]};
 function render(){
+ db.entries.forEach(e=>{if(e.kind==='Άλλη')e.kind='Κανονική'});
  $('mtitle').textContent=new Date(month+'-01T12:00').toLocaleDateString('el-GR',{month:'long',year:'numeric'});
  $('view').innerHTML=tabs[tab][1]();
  $('nav').innerHTML=Object.keys(tabs).map(k=>`<button data-tab="${k}" class="${k===tab?'on':''}"><span aria-hidden="true">${{imp:'📥',cal:'📅',fuel:'⛽',sum:'📊',pay:'💶',set:'⚙️'}[k]}</span>${tabs[k][0]}</button>`).join('');
