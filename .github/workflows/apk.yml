@@ -13,7 +13,7 @@ jobs:
         run: |
           mkdir app www && cp index.html www/ && mv www app/
           cd app && npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/share@6 @capacitor/preferences@6
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/local-notifications@6 @capacitor/filesystem@6 @capacitor/share@6
           echo '{"appId":"gr.imerologio.work","appName":"WorkList","webDir":"www"}' > capacitor.config.json
           npx cap add android
       - name: Icon and signature
@@ -26,113 +26,9 @@ jobs:
           cp /tmp/icon.png res/drawable-nodpi/wl_img.png
           echo '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@drawable/wl_img"/><foreground android:drawable="@android:color/transparent"/></adaptive-icon>' > res/drawable-anydpi-v26/worklist.xml
           sed -i 's#@mipmap/ic_launcher_round#@drawable/worklist#; s#@mipmap/ic_launcher"#@drawable/worklist"#' AndroidManifest.xml
-      - name: Phone calendar
+      - name: Exact alarms
         run: |
-          cd app/android/app/src/main
-          sed -i 's#</manifest>#<uses-permission android:name="android.permission.READ_CALENDAR"/><uses-permission android:name="android.permission.WRITE_CALENDAR"/></manifest>#' AndroidManifest.xml
-          cat > java/gr/imerologio/work/WorkCalPlugin.java <<'JAVA'
-          package gr.imerologio.work;
-
-          import android.Manifest;
-          import android.content.ContentResolver;
-          import android.content.ContentValues;
-          import android.database.Cursor;
-          import android.net.Uri;
-          import android.provider.CalendarContract.Calendars;
-          import android.provider.CalendarContract.Events;
-          import android.provider.CalendarContract.Reminders;
-          import com.getcapacitor.JSArray;
-          import com.getcapacitor.JSObject;
-          import com.getcapacitor.PermissionState;
-          import com.getcapacitor.Plugin;
-          import com.getcapacitor.PluginCall;
-          import com.getcapacitor.PluginMethod;
-          import com.getcapacitor.annotation.CapacitorPlugin;
-          import com.getcapacitor.annotation.Permission;
-          import com.getcapacitor.annotation.PermissionCallback;
-          import java.util.TimeZone;
-          import org.json.JSONObject;
-
-          @CapacitorPlugin(name = "WorkCal", permissions = {
-              @Permission(alias = "cal", strings = { Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR })
-          })
-          public class WorkCalPlugin extends Plugin {
-              @PluginMethod
-              public void sync(PluginCall call) {
-                  if (getPermissionState("cal") != PermissionState.GRANTED) {
-                      requestPermissionForAlias("cal", call, "afterAsk");
-                  } else {
-                      write(call);
-                  }
-              }
-
-              @PermissionCallback
-              private void afterAsk(PluginCall call) {
-                  if (getPermissionState("cal") == PermissionState.GRANTED) write(call);
-                  else call.reject("Δώστε άδεια ημερολογίου στις ρυθμίσεις του Android.");
-              }
-
-              private void write(PluginCall call) {
-                  try {
-                      ContentResolver cr = getContext().getContentResolver();
-                      long calendarId = -1;
-                      Cursor c = cr.query(Calendars.CONTENT_URI, new String[] { Calendars._ID },
-                          Calendars.CALENDAR_ACCESS_LEVEL + ">=500 AND " + Calendars.VISIBLE + "=1", null,
-                          Calendars.IS_PRIMARY + " DESC");
-                      if (c != null) {
-                          if (c.moveToFirst()) calendarId = c.getLong(0);
-                          c.close();
-                      }
-                      if (calendarId < 0) {
-                          call.reject("Δεν βρέθηκε ημερολόγιο στο κινητό.");
-                          return;
-                      }
-                      cr.delete(Events.CONTENT_URI, Events.DESCRIPTION + "=? AND " + Events.DTSTART + ">?",
-                          new String[] { "WorkList", String.valueOf(System.currentTimeMillis()) });
-                      JSArray events = call.getArray("events");
-                      int count = 0;
-                      for (int i = 0; i < events.length(); i++) {
-                          JSONObject e = events.getJSONObject(i);
-                          ContentValues v = new ContentValues();
-                          v.put(Events.CALENDAR_ID, calendarId);
-                          v.put(Events.DTSTART, e.getLong("time"));
-                          v.put(Events.DTEND, e.getLong("time") + 900000L);
-                          v.put(Events.EVENT_TIMEZONE, TimeZone.getDefault().getID());
-                          v.put(Events.TITLE, e.getString("title"));
-                          v.put(Events.DESCRIPTION, "WorkList");
-                          v.put(Events.HAS_ALARM, 1);
-                          Uri uri = cr.insert(Events.CONTENT_URI, v);
-                          if (uri == null) continue;
-                          ContentValues m = new ContentValues();
-                          m.put(Reminders.EVENT_ID, Long.parseLong(uri.getLastPathSegment()));
-                          m.put(Reminders.MINUTES, 0);
-                          m.put(Reminders.METHOD, Reminders.METHOD_ALERT);
-                          cr.insert(Reminders.CONTENT_URI, m);
-                          count++;
-                      }
-                      JSObject out = new JSObject();
-                      out.put("count", count);
-                      call.resolve(out);
-                  } catch (Exception ex) {
-                      call.reject("Η εγγραφή απέτυχε: " + ex.getMessage());
-                  }
-              }
-          }
-          JAVA
-          cat > java/gr/imerologio/work/MainActivity.java <<'JAVA'
-          package gr.imerologio.work;
-
-          import android.os.Bundle;
-          import com.getcapacitor.BridgeActivity;
-
-          public class MainActivity extends BridgeActivity {
-              @Override
-              public void onCreate(Bundle savedInstanceState) {
-                  registerPlugin(WorkCalPlugin.class);
-                  super.onCreate(savedInstanceState);
-              }
-          }
-          JAVA
+          sed -i 's#</manifest>#<uses-permission android:name="android.permission.USE_EXACT_ALARM"/><uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/></manifest>#' app/android/app/src/main/AndroidManifest.xml
       - name: Build
         run: cd app/android && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
