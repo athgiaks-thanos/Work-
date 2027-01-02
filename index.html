@@ -55,6 +55,9 @@ h2{border-left:5px solid #f26b68;padding-left:8px}
 .p{border-radius:24px}
 nav button span{display:block;font-size:1.3rem}
 :root{--tip:#c2185b}@media(prefers-color-scheme:dark){:root{--tip:#f48fb1}}
+.cats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.cats button{padding:6px 2px;min-width:0}
+.cats button.p{order:1;grid-column:1/-1;margin:0}
 </style>
 </head>
 <body>
@@ -147,7 +150,7 @@ function calendar(){
  const e=db.entries.find(x=>x.id===editId)||{};
  if(e.type)type=e.type;
  let f=field('date','Ημερομηνία','date',e.date||sel);
- if(type==='shift')f+=`<div class="row">${field('start','Έναρξη (24ωρο)','text',e.start||'22:00')}${field('end','Λήξη (24ωρο)','text',e.end||'06:00')}</div><label class="chk"><input type="checkbox" id="f_holiday" ${e.holiday?'checked':''}> Επίσημη αργία</label>`;
+ if(type==='shift')f+=`${timePick('start','Έναρξη',e.start||'')}${timePick('end','Λήξη',e.end||'')}<label class="chk"><input type="checkbox" id="f_holiday" ${e.holiday?'checked':''}> Επίσημη αργία</label>`;
  if(type==='leave')f+=`<label>Είδος<select id="f_kind">${['Κανονική','Αργία','Ασθενείας','Άνευ αποδοχών'].map(k=>`<option ${k===e.kind?'selected':''}>${k}</option>`).join('')}</select></label>`+(e.id?'':field('to','Έως (προαιρετικό)','date'));
  if(type==='fuel')f+=field('amount','Ποσό (€)','number',e.amount)+field('liters','Λίτρα','number',e.liters)+field('invoice','Αριθμός τιμολογίου','text',e.invoice)+field('station','Πρατήριο','text',e.station)+field('km','Χιλιόμετρα οχήματος','number',e.km);
  if(type==='tip')f+=field('amount','Ποσό tips (€)','number',e.amount);
@@ -156,7 +159,7 @@ function calendar(){
  const tm=new Date();tm.setDate(tm.getDate()+1);
  const next=db.entries.filter(x=>x.date===iso(tm)&&!['fuel','tip'].includes(x.type)).map(x=>x.type==='shift'?x.start+'–'+x.end:x.kind==='Αργία'?'Αργία':T[x.type][0]).join(' και ');
  return `<div class="hero"><small>Αύριο, ${dmy(iso(tm))}</small>${esc(next||'Δεν έχει καταχωρηθεί βάρδια')}</div><div class="grid">${g}</div><h2>${dmy(sel)}</h2>${list}<h2>${editId?'Επεξεργασία':'Νέα καταχώρηση'}</h2>
- <div class="row" style="flex-wrap:wrap">${Object.keys(T).map(k=>`<button data-type="${k}" class="${k===type?'p':''}" style="margin:0;padding:6px">${T[k][0]}</button>`).join('')}</div>${f}
+ <div class="cats">${Object.keys(T).map(k=>`<button data-type="${k}" class="${k===type?'p':''}" aria-pressed="${k===type}">${T[k][0]}</button>`).join('')}</div>${f}
  <button class="p" id="add">${editId?'Αποθήκευση αλλαγών':'Προσθήκη'}</button>${db.set.notify!==false&&!P.LocalNotifications?'<button class="p" id="ics">Υπενθυμίσεις (αρχείο .ics)</button>':''}`;
 }
 function fuel(){
@@ -413,9 +416,8 @@ const val=n=>$('f_'+n)?.value.trim()||'';
 function add(){
  const e={id:editId||Date.now(),type,date:val('date'),note:val('note')};
  if(!e.date)return $('warn').textContent='Συμπληρώστε ημερομηνία.';
- ['start','end','kind','amount','liters','invoice','station','km'].forEach(k=>{if($('f_'+k))e[k]=val(k)});
- if(type==='shift'){if(!e.start||!e.end)return $('warn').textContent='Συμπληρώστε ώρα έναρξης και λήξης.';e.holiday=$('f_holiday').checked;
-  for(const k of ['start','end']){const x=e[k].match(/^([01]?\d|2[0-3])[:.]?([0-5]\d)$/);if(!x)return $('warn').textContent='Γράψτε την ώρα σε 24ωρη μορφή, π.χ. 07:30 ή 16:00.';e[k]=pad(x[1])+':'+x[2]}}
+ ['kind','amount','liters','invoice','station','km'].forEach(k=>{if($('f_'+k))e[k]=val(k)});
+ if(type==='shift'){for(const k of ['start','end'])e[k]=val(k+'h')&&val(k+'m')?val(k+'h')+':'+val(k+'m'):'';if(!e.start||!e.end)return $('warn').textContent='Συμπληρώστε ώρα έναρξης και λήξης.';e.holiday=$('f_holiday').checked;}
  if(type==='fuel'&&!(+e.amount>0))return $('warn').textContent='Συμπληρώστε το ποσό του τιμολογίου.';
  if(type==='tip'&&!(+e.amount>0))return $('warn').textContent='Συμπληρώστε το ποσό των tips.';
  db.entries=db.entries.filter(x=>x.id!==e.id);
